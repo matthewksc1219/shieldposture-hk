@@ -3,3 +3,6 @@ screenshots/
 __pycache__/
 *.pyc
 shieldposture-*.json
+
+server/data/
+__pycache__/

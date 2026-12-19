@@ -42,6 +42,7 @@ for line in ["PASS demo score", "PASS demo banner", "PASS top3", "PASS i18n alig
              "PASS vc categories", "PASS role tabs boss", "PASS assignment overdue", "PASS no ads internal",
              "PASS room summary", "PASS cloud virtual room", "PASS single room external stubs",
              "PASS floor filter", "PASS org templates 5", "PASS school demo rooms", "PASS org role names", "PASS report org type", "PASS room boxes generated", "PASS report room overview",
+             "PASS wifi findings demo", "PASS ai advisor top5", "PASS intel centre visible",
              "PASS no horizontal overflow"]:
     ok(line in dom, "autotest: " + line)
 ok("一次過掃描所有漏洞" in dom, "big scan button text on home")

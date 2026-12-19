@@ -101,3 +101,21 @@ Write-Host "Import this JSON into ShieldPosture HK > Reports & import. Review th
 #   $cred = $null   # clear immediately after use
 # NEVER put passwords in this script, command-line arguments, or the output JSON.
 # Use a dedicated read-only account with MFA; disable/rotate it after scanning.
+
+# --- WiFi (read-only): netsh wlan show networks mode=bssid
+# Parse SSID/Authentication/BSSID/Channel into wifi.aps[] for import.
+# NEVER collect WiFi passwords; only check your own/authorised networks.
+function Get-WifiAps {
+  $raw = netsh wlan show networks mode=bssid 2>$null
+  $aps = @(); $cur = $null
+  foreach ($line in $raw) {
+    if ($line -match '^\s*SSID\s+\d+\s*:\s*(.+)$') { $cur = @{ ssid = $Matches[1].Trim(); known = $null }; $aps += $cur }
+    elseif ($cur -and $line -match 'Authentication\s*:\s*(.+)$') {
+      $a = $Matches[1]
+      $cur.encryption = if ($a -match 'Open') { 'open' } elseif ($a -match 'WEP') { 'wep' } elseif ($a -match 'WPA3') { 'wpa3' } else { 'wpa2' }
+    }
+    elseif ($cur -and $line -match 'BSSID\s+\d+\s*:\s*([0-9a-fA-F:]+)') { $cur.bssid = $Matches[1] }
+    elseif ($cur -and $line -match 'Channel\s*:\s*(\d+)') { $cur.channel = [int]$Matches[1] }
+  }
+  return $aps
+}

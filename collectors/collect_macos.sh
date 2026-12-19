@@ -42,3 +42,8 @@ cat > "$OUT" <<EOF
 EOF
 echo "Done. Wrote $OUT (read-only collection, nothing uploaded)."
 echo "Import this JSON into ShieldPosture HK > Reports & import. Review the file first."
+
+# --- WiFi (read-only): airport -s (older macOS) / system_profiler SPAirPortDataType
+# Parse SSID/BSSID/security/channel into wifi.aps[] for import.
+# NEVER collect WiFi passwords; only check your own/authorised networks.
+# /System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport -s

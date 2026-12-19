@@ -63,11 +63,11 @@ ok(SP.CLOUD_CHECKS.length === 5, 'cloud checklists 5 providers');
 
 /* one-click full scan */
 const steps = SP.scanPlan(demo);
-eq(steps.length, 7, 'scan plan 7 categories');
+eq(steps.length, 8, 'scan plan 8 categories (incl wifi)');
 ok(steps.find(s => s.category === 'macos').status === 'uncovered', 'missing category uncovered, not faked');
 ok(steps.find(s => s.category === 'windows').status === 'ready', 'present category ready');
 ok(steps.find(s => s.category === 'vulnmatch').status === 'ready', 'vulnmatch ready with data');
-eq(SP.scanPlan({ assets: [], vulns: [] }).filter(s => s.status === 'uncovered').length, 6, 'empty state mostly uncovered (cloud checklist ready)');
+eq(SP.scanPlan({ assets: [], vulns: [] }).filter(s => s.status === 'uncovered').length, 7, 'empty state mostly uncovered (cloud checklist ready)');
 eq(SP.scanPlan(demo, { scope: ['windows', 'vulnmatch'] }).length, 2, 'custom scope');
 
 const sum = SP.summarizeScan(demo);
@@ -108,9 +108,9 @@ ok(!JSON.stringify(SP.vulnCsvRows(demo, { mask: true })).includes('OFFICE'), 'vu
 
 /* vulnerability check categories */
 const groups = SP.categorizedFindings(demo);
-eq(Object.keys(groups).length, 7, 'vc 7 categories');
+eq(Object.keys(groups).length, 8, 'vc 8 categories (incl wifi)');
 ok(groups.os.length > 0 && groups.network.length > 0 && groups.backup.length > 0, 'vc categories populated');
-eq(SP.VULN_CATEGORIES.length, 7, 'vc category defs');
+eq(SP.VULN_CATEGORIES.length, 8, 'vc category defs');
 const marked = SP.categorizedFindings(Object.assign({}, demo,
   { riskMarks: { 'eol_os:demo-oldwin:': { status: 'accept', reason: 'test', date: '2026-12-19' } } }));
 ok(marked.os.some(f => f.mark === 'accept' && f.markReason === 'test'), 'risk mark recorded');
@@ -235,6 +235,40 @@ const careDemo = SP.demoData('carehome');
 ok(careDemo.rooms.some(r => r.name.includes('護士站')), 'carehome demo data');
 eq(SP.reportData(Object.assign({}, SP.demoData(), { orgType: 'ngo' }), 'simple', {}).orgType, 'ngo', 'report org wording type');
 ok(!!I18N.STR['zh-Hant'].org_privacy_school && !!I18N.STR['en'].rep_org_disclaimer, 'org privacy + report disclaimer strings');
+
+/* v1.2.0 wifi / intel / cloud / update / advisor */
+const wifiState={orgType:'school',assets:[],vulns:[],wifi:{aps:[
+ {id:'ap1',ssid:'School',bssid:'AA:1',encryption:'open',wps:true,guest:true,guestIsolated:false,known:true,roomId:'r1'},
+ {id:'ap2',ssid:'School',bssid:'BB:2',encryption:'wep',known:false},
+ {id:'ap3',ssid:'Staff',bssid:'CC:3',encryption:'wpa3',wps:false,known:true,enterpriseAuth:true}]}};
+const wf=SP.wifiFindings(wifiState).map(f=>f.code);
+ok(wf.includes('wifi_open')&&wf.includes('wifi_wep')&&wf.includes('wifi_wps')&&wf.includes('wifi_guest_not_isolated'),'wifi open/wep/wps/guest rules');
+ok(wf.includes('wifi_suspect_ap')&&wf.includes('wifi_unknown_ap'),'wifi suspect AP confirm-first');
+eq(SP.categorizedFindings(wifiState).wifi.length,wf.length,'wifi 8th category');
+ok(SP.scanPlan(wifiState).some(s=>s.id==='wifi'&&s.status==='ready'),'wifi in one-click scan');
+const kev=SP.parseKEV({vulnerabilities:[{cveID:'CVE-2026-1',vendorProject:'Microsoft',product:'Windows 11',vulnerabilityName:'RCE',dateAdded:'2026-12-01',requiredAction:'patch'}]});
+eq(kev[0].kev,true,'KEV parse');
+const matched=SP.matchIntel([{id:'a1',os:'Windows 11',name:'PC'}],kev);
+eq(matched[0].assetIds[0],'a1','intel local matching');
+const nvd=SP.parseNVD({vulnerabilities:[{cve:{id:'CVE-2026-2',descriptions:[{lang:'en',value:'flaw'}],metrics:{cvssMetricV31:[{cvssData:{baseScore:8.1}}]},published:'2026-12-02T00:00:00'}}]});
+eq(nvd[0].cvss,8.1,'NVD parse cvss');
+ok(SP.intelFreshness({fetchedAt:'2026-11-01'},'2026-12-19').stale,'intel stale label');
+ok(SP.cloudSnapshotFindings({provider:'aws',publicStorage:true,broadPermissions:true,mfaEnabled:false}).length===3,'cloud snapshot findings');
+eq(SP.CLOUD_PROVIDERS.length,5,'cloud providers 5');
+ok(SP.updateRecommendations(SP.demoData()).some(u=>u.urgency==='critical'),'update recommendations urgent first');
+const compat=SP.checkUpdateCompatibility({model:'X1',arch:'x64',ramGB:4},{model:'X2',arch:'arm64',minRamGB:8,official:false,checksumVerified:false});
+ok(compat.stop&&compat.problems.includes('model_mismatch')&&compat.problems.includes('arch_mismatch'),'update compatibility red stop');
+eq(SP.updateFlow('carehome').length,7,'update flow 7 steps');
+ok(SP.updateFlow('school')[2].note.includes('上課'),'update offpeak school');
+const adv=SP.aiAdvisor(SP.demoData('ngo'));
+eq(adv.top5.length,5,'advisor top5');
+ok(adv.top5.every(x=>x.autoExecute===false&&x.requiresApproval),'advisor never auto-executes');
+ok(adv.training.includes('詐騙'),'advisor training by org');
+ok(!!adv.playbooks.ransomware&&!!adv.playbooks.account_compromise,'advisor playbooks');
+const anon2=JSON.stringify(SP.anonymizedSummary(SP.demoData()));
+ok(!/192\.168|OFFICE-PC|password/i.test(anon2),'anonymized summary no sensitive fields');
+ok(SP.reportData(SP.demoData(),'simple').updatePlan.length>0,'report update plan');
+ok(SP.reportData(SP.demoData(),'simple').wifi.apCount===2,'report wifi section');
 
 /* i18n alignment */
 const langs = I18N.LANGS;

@@ -1,4 +1,4 @@
-# 守網安檢 ShieldPosture HK v1.1.0
+# 守網安檢 ShieldPosture HK v1.2.0
 
 機構內部用、簡單易用嘅**漏洞檢查 Vulnerability Check**（唔係滲透測試）：**一次過掃描所有漏洞**（已加入/已匯入資產）、健康分、漏洞清單（CVE/CVSS/KEV 格式）、修補計劃、雲端檢查清單、AI 分析（本機規則免費；可選最多 5 個自帶 Agent，本地/免費優先）。本機優先、唯讀檢測、修補先預覽批准。
 
@@ -37,7 +37,8 @@
 - `docs/GITHUB_REFERENCES.md` GitHub 參考項目與授權
 - `docs/VULN_SOURCES.md` 漏洞情報來源與更新機制
 - `docs/PLATFORM_AND_PUBLISHING.md` 平台/發布/變現建議
-- `docs/NAME_AND_ICON.md` 名稱候選與圖示設計
+- `docs/NAME_AND_ICON.md` 名稱定案紀錄與圖示設計
+- `docs/WEBAPP_AND_SERVER.md` WebApp 三種用法 + 中央內網伺服器（多用戶/QR/審計）
 
 ## 測試
 ```bash

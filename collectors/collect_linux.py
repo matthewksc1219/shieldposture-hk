@@ -173,3 +173,25 @@ if __name__ == "__main__":
 #   ... use pw only inside this machine/session ...; pw = None  # clear after use
 # NEVER put passwords in this script, command-line arguments, or the output JSON.
 # Use a dedicated read-only account with MFA; disable/rotate it after scanning.
+
+# --- WiFi (read-only): nmcli -t -f SSID,BSSID,SECURITY,CHAN,SIGNAL device wifi list
+# Parse into wifi.aps[] for import; never collect WiFi passwords.
+def collect_wifi_nmcli():
+    import shutil, subprocess
+    if not shutil.which("nmcli"):
+        return []
+    try:
+        out = subprocess.run(["nmcli", "-t", "-f", "SSID,BSSID,SECURITY,CHAN,SIGNAL",
+                              "device", "wifi", "list"], capture_output=True, text=True, timeout=15).stdout
+    except Exception:
+        return []
+    aps = []
+    for line in out.splitlines():
+        parts = line.replace("\\:", "\0").split(":")
+        if len(parts) < 5:
+            continue
+        ssid, bssid, sec, chan, sig = [p.replace("\0", ":") for p in parts[:5]]
+        enc = "open" if sec in ("", "--") else ("wpa3" if "SAE" in sec else ("wep" if "WEP" in sec else "wpa2"))
+        aps.append({"ssid": ssid, "bssid": bssid, "encryption": enc,
+                    "channel": int(chan) if chan.isdigit() else None, "known": None})
+    return aps

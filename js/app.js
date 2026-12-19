@@ -9,8 +9,8 @@
     assets: [], vulns: [], history: [], cloudDone: {}, patchApproved: {}, agents: [],
     scanHistory: [], riskMarks: {}, rooms: [], roomBoxSizes: {}, orgType: 'company', role: 'admin', wizardDone: false, assignments: {}, diagrams: {}, diagramVersions: [], reportKind: 'simple', reportMask: false, reportLang: null, scanSchedule: 'weekly', scanScope: null, scanDepth: 'full',
     settings: { font: 'normal', contrast: false, motion: false, focus: false } };
-  if (params.get('demo') === '1') { var d = SP.demoData(state.orgType); state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || []; state.diagrams = {}; state.demo = true; state.consent = true; state.wizardDone = true; }
-  state.rooms = state.rooms || []; state.roomBoxSizes = state.roomBoxSizes || {}; state.orgType = state.orgType || 'company';
+  if (params.get('demo') === '1') { var d = SP.demoData(state.orgType); state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || []; state.wifi = d.wifi; state.intelMeta = d.intelMeta; state.cloudSnapshots = d.cloudSnapshots; state.diagrams = {}; state.demo = true; state.consent = true; state.wizardDone = true; }
+  state.rooms = state.rooms || []; state.wifi = state.wifi || { aps: [] }; state.intelMeta = state.intelMeta || null; state.intelHandled = state.intelHandled || {}; state.cloudSnapshots = state.cloudSnapshots || []; state.updateFlowDone = state.updateFlowDone || {}; state.roomBoxSizes = state.roomBoxSizes || {}; state.orgType = state.orgType || 'company';
   var tab = params.get('tab') || 'home', vulnFilter = 'all', aiResult = '';
   var scan = null; /* {steps, idx, paused, cancelled, timer, summary} */
 
@@ -194,6 +194,55 @@
       }).join('') + '</ul></div>';
   }
 
+
+  function intelCard() {
+    var fresh = SP.intelFreshness(state.intelMeta);
+    var related = (state.vulns || []).filter(function (v) { return v.kev && !state.intelHandled[v.id]; }).length;
+    var html = '<div class="card"><h2>' + esc(t('intel_title')) + '</h2><p class="muted">' + esc(t('intel_desc')) + '</p>' +
+      '<p><strong>' + esc(related ? t('intel_related').replace('{n}', related) : t('intel_none_related')) + '</strong></p>' +
+      '<p>' + esc(t('intel_last')) + ': ' + esc(fresh.fetchedAt || '—') +
+      (fresh.stale ? ' <span class="tag high">' + esc(t('intel_stale')) + '</span>' : '') + '</p>' +
+      '<button class="btn primary" id="intelUpdateBtn" type="button">' + esc(t('intel_update_now')) + '</button>' +
+      '<label class="check"><input type="checkbox" id="intelNotify">' + esc(t('intel_notify')) + '</label>' +
+      '<div id="intelMsg" role="status"></div></div>';
+    return html;
+  }
+  function updateCard() {
+    var recs = SP.updateRecommendations(state);
+    var html = '<div class="card"><h2>' + esc(t('upd_title')) + '</h2><p class="muted">' + esc(t('upd_desc')) + '</p><ul>' +
+      recs.slice(0, 8).map(function (r) {
+        return '<li><strong>' + esc(r.assetName) + '</strong> <span class="tag ' + r.urgency + '">' + esc(t('sev_' + r.urgency)) +
+          '</span> ' + esc(r.risk) + ' · ' + r.effortMins + ' ' + esc(t('minutes')) + ' · ' + esc(r.source) + '</li>';
+      }).join('') + '</ul>';
+    SP.updateFlow(state.orgType).forEach(function (s) {
+      html += '<label class="check"><input type="checkbox" data-updstep="' + s.id + '"' +
+        (state.updateFlowDone[s.id] ? ' checked' : '') + '> <span>' + esc(t('upd_step_' + s.id)) +
+        (s.note ? '（' + esc(s.note) + '）' : '') + '</span></label>';
+    });
+    return html + '<p class="muted">' + esc(t('upd_self')) + '</p></div>';
+  }
+  function webappCard() {
+    return '<div class="card"><h2>' + esc(t('webapp_title')) + '</h2><p>' + esc(t('webapp_1')) +
+      '</p><p>' + esc(t('webapp_2')) + '</p><p>' + esc(t('webapp_3')) + '</p></div>';
+  }
+
+  function advisorCard() {
+    var a = SP.aiAdvisor(state);
+    var html = '<div class="card"><h2>' + esc(t('ai_adv_title')) + '</h2><p class="muted">' + esc(t('ai_adv_desc')) + '</p>' +
+      '<h3>' + esc(t('ai_top5')) + '</h3><ol>' + a.top5.map(function (x) {
+        return '<li><strong>' + esc(findingTitle({ code: x.code, title: x.assetName })) + '</strong> ' +
+          esc(x.assetName) + ' <span class="tag ' + x.severity + '">' + esc(t('sev_' + x.severity)) + '</span> ' +
+          x.effortMins + ' ' + esc(t('minutes')) + ' · ' + esc(x.confidence) + '</li>';
+      }).join('') + '</ol>' +
+      '<h3>' + esc(t('ai_weekly')) + '</h3><p>' + esc(t('score_label') || '') + ' ' + (a.weekly.score === null ? '—' : a.weekly.score) +
+      ' · KEV ' + a.weekly.relatedIntel + '</p>' +
+      '<h3>' + esc(t('ai_training')) + '</h3><p>' + esc(a.training) + '</p>' +
+      '<h3>' + esc(t('ai_playbook')) + '</h3>' + Object.keys(a.playbooks).map(function (k) {
+        return '<details><summary>' + esc(k) + '</summary><ol>' +
+          a.playbooks[k].map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></details>';
+      }).join('') + '<p class="muted">' + esc(a.disclaimer) + '</p></div>';
+    return html;
+  }
   function viewHome() {
     return '<div class="card scan-hero"><button class="btn primary scan-big" id="scanBigBtn" type="button">' +
       esc(t('scan_big_btn')) + '</button><p>' + esc(t('scan_big_desc')) + '</p>' +
@@ -202,7 +251,7 @@
       '<button class="btn primary" id="demoBtn" type="button">' + esc(t('btn_demo')) + '</button>' +
       '<button class="btn" id="importBtn" type="button">' + esc(t('btn_import')) + '</button>' +
       '<button class="btn" id="addBtn" type="button">' + esc(t('btn_add_asset')) + '</button></div>' +
-      scoreCard() + trafficCard() + top3Card() + glossaryCard();
+      scoreCard() + advisorCard() + intelCard() + trafficCard() + top3Card() + glossaryCard();
   }
 
   function assetTable(showHost) {
@@ -653,7 +702,11 @@
       });
       html += '</details>';
     });
-    return html + '</div>';
+    html += '<h3>' + esc(t('cloud_conn_title')) + '</h3><p class="muted">' + esc(t('cloud_conn_desc')) + '</p><ul>' +
+      SP.CLOUD_PROVIDERS.map(function (cp) {
+        return '<li><strong>' + esc(cp.name) + '</strong>: ' + esc(cp.readonlyRole) + ' · ' + esc(cp.auth) + '</li>';
+      }).join('') + '</ul></div>';
+    return html + intelCard() + updateCard();
   }
 
   function viewAI() {
@@ -838,7 +891,7 @@
       ['Red Hat Security', 'https://access.redhat.com/security/updates'],
       ['HKCERT', 'https://www.hkcert.org/']
     ];
-    return '<div class="card"><h2>' + esc(t('help_title')) + '</h2><ul>' +
+    return webappCard() + '<div class="card"><h2>' + esc(t('help_title')) + '</h2><ul>' +
       [1, 2, 3, 4, 5].map(function (i) { return '<li>' + esc(t('help_' + i)) + '</li>'; }).join('') + '</ul>' +
       '<h3>' + esc(t('help_sources')) + '</h3><ul>' + sources.map(function (s) {
         return '<li><a href="' + s[1] + '" target="_blank" rel="noopener noreferrer">' + esc(s[0]) + '</a></li>';
@@ -1212,6 +1265,25 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-cloud]'), function (c) {
       c.addEventListener('change', function () { state.cloudDone[c.getAttribute('data-cloud')] = c.checked; save(); });
     });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-updstep]'), function (c) {
+      c.addEventListener('change', function () { state.updateFlowDone[c.getAttribute('data-updstep')] = c.checked; save(); });
+    });
+    var intelBtn = $('intelUpdateBtn');
+    if (intelBtn) intelBtn.addEventListener('click', function () {
+      var m = $('intelMsg'); if (m) m.textContent = '…';
+      /* Download-only: asset list never leaves this device. Failure keeps old intel. */
+      fetch(SP.INTEL_SOURCES.kev.url).then(function (r) { return r.json(); }).then(function (json) {
+        var matched = SP.matchIntel(state.assets, SP.parseKEV(json));
+        var ids = {}; (state.vulns || []).forEach(function (v) { ids[v.id] = true; });
+        matched.forEach(function (v) { if (!ids[v.id]) state.vulns.push(v); });
+        state.intelMeta = { source: 'CISA KEV', fetchedAt: new Date().toISOString() };
+        save(); render();
+      }).catch(function () { if (m) m.textContent = t('intel_failed'); });
+    });
+    var notify = $('intelNotify');
+    if (notify) notify.addEventListener('change', function () {
+      if (notify.checked && window.Notification) Notification.requestPermission();
+    });
     Array.prototype.forEach.call(document.querySelectorAll('[data-export]'), function (b) {
       b.addEventListener('click', function () { doExport(b.getAttribute('data-export')); });
     });
@@ -1475,14 +1547,14 @@
     ok(SP.topActions(state, 3).length === 3, 'top3');
     var langs = I18N.LANGS.map(function (l) { return Object.keys(I18N.STR[l]).length; });
     ok(langs[0] === langs[1] && langs[1] === langs[2], 'i18n aligned ' + langs.join('/'));
-    ok(SP.scanPlan(state).length === 7, 'scan plan 7 steps');
+    ok(SP.scanPlan(state).length === 8, 'scan plan 8 steps');
     ok(SP.summarizeScan(state).total === SP.allFindings(state).length, 'scan summary counts');
     ok(SP.uncoveredList(state, {}).length > 0, 'uncovered list');
     ok(!!document.getElementById('scanBigBtn'), 'big scan button');
     ok(SP.reportData(state, 'simple', {}).demo === true, 'report demo flag');
     ok(SP.reportData(state, 'pro', { mask: true }).assets.every(function (a) { return a.host.indexOf('192.168.1.1') < 0; }), 'report mask');
     ok(SP.vulnCsvRows(state, {}).length > 3, 'vuln csv rows');
-    ok(Object.keys(SP.categorizedFindings(state)).length === 7, 'vc categories');
+    ok(Object.keys(SP.categorizedFindings(state)).length === 8, 'vc categories');
     ok(SP.roleTabs('boss', 'general').length === 5, 'role tabs boss');
     ok(SP.roleTabs('staff', 'general').indexOf('cloud') < 0, 'role tabs staff limited');
     ok(SP.assignmentStatus({ status: 'open', due: '2020-01-01' }, '2026-12-19') === 'overdue', 'assignment overdue');
@@ -1500,6 +1572,9 @@
     ok(SP.demoData('school').rooms.some(function (r) { return r.name === '電腦室'; }), 'school demo rooms');
     ok(SP.orgRoleKey('carehome', 'boss') === 'org_role_carehome_boss', 'org role names');
     ok(SP.reportData(state, 'simple', {}).orgType === state.orgType, 'report org type');
+    ok(SP.wifiFindings(state).length > 0, 'wifi findings demo');
+    ok(SP.aiAdvisor(state).top5.length === 5, 'ai advisor top5');
+    ok(document.body.textContent.indexOf(t('intel_title')) >= 0, 'intel centre visible');
     ok(document.documentElement.scrollWidth <= window.innerWidth + 1, 'no horizontal overflow');
     var pre = document.createElement('pre'); pre.id = 'autotest-results';
     pre.textContent = results.join('\n'); document.body.appendChild(pre);

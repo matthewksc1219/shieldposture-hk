@@ -12,7 +12,7 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 DIST = ROOT / "dist"
 EXCLUDE_DIRS = {"dist", "screenshots", ".git", "__pycache__"}
 SECRET_RE = re.compile(
@@ -36,6 +36,7 @@ def main():
         ok &= run(["python3", "tests/browser_test.py"])
     # linux collector smoke test (read-only, this machine)
     ok &= run(["python3", "collectors/collect_linux.py", "/tmp/shieldposture-smoke.json"])
+    ok &= run(["python3", "tests/server_test.py"])
 
     # secret scan over text files
     hits = []
