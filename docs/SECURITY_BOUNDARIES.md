@@ -8,3 +8,6 @@
 6. **漏洞資料真確性**：標來源與日期（NVD CVE、CVSS、CISA KEV、Microsoft MSRC、Linux 發行版公告、HKCERT 等），唔填假 CVE/假分數；示範資料清楚標示「示範」。
 7. **開源參考**：GitHub 項目只借鑑設計模式；整合任何開源程式碼前逐個安全及授權檢查，唔直接抄程式碼。Nuclei 等掃描工具只可掃自己/獲授權目標。
 8. **永不賣廣告**：免費版/付費版/任何機構類型（公司/學校/院舍/NGO/教會）都冇廣告、冇廣告示範位、冇去廣告開關、冇廣告追蹤程式碼。設計原則：機構內部保安工具，唔用機構資料賺廣告錢。驗收自動檢查程式碼/介面搜尋唔到廣告位/追蹤器。
+
+## 简体中文要点 / English key points
+本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.

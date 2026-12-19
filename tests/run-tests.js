@@ -645,6 +645,20 @@ ok(SP.calendarExport(d18,{year:2027,kinds:['defence_meeting']}).count===12,'ics 
 ok(I18N.LANGS.every(l=>!!I18N.STR[l].sites_title&&!!I18N.STR[l].cal_title&&!!I18N.STR[l].policy_title),'trilingual v18 strings');
 }
 
+{ /* v1.9.0 quality closing regression */
+const fs19=require('fs');
+const core19=fs19.readFileSync(__dirname+'/../js/core.js','utf8');
+const vjson19=JSON.parse(fs19.readFileSync(__dirname+'/../version.json','utf8'));
+eq(SP.VERSION,vjson19.version,'version core matches version.json');
+ok(core19.includes("VERSION = '"+SP.VERSION+"'"),'version in core source');
+const exp19=SP.exportState(Object.assign({},SP.demoData(),{agents:[{provider:'x',key:'sk-should-not-export'}],siteSummaries:[{site:'A'}],exercises:[{scenario:'phishing'}]}));
+ok(!JSON.stringify(exp19).includes('sk-should-not-export')&&exp19.siteSummaries.length===1,'export strips keys keeps v18 fields');
+ok(SP.sharePack(SP.demoData()).leaks.length===0,'regression share pack still no leaks');
+ok(SP.calendarExport(SP.demoData(),{year:2027}).ics.includes('BEGIN:VCALENDAR'),'regression ics still builds');
+ok(SP.qrSvg('https://example.invalid/').includes('<svg'),'regression qr still builds');
+ok(I18N.LANGS.every(l=>Object.keys(I18N.STR[l]).length===Object.keys(I18N.STR['zh-Hant']).length),'regression i18n aligned');
+}
+
 /* i18n alignment */
 const langs = I18N.LANGS;
 const keySets = langs.map(l => Object.keys(I18N.STR[l]).sort().join('|'));

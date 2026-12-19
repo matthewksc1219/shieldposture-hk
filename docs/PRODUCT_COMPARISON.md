@@ -65,3 +65,9 @@
 
 ## v1.8.0 補缺口（多分點/AI/防守管理/日曆）
 對照商業工具多站點總覽、AI 助手、政策/成熟度、日曆整合（借鑑模式唔抄襲）：彙總檔匯入唔上傳、AI 本機答題標證據、防守日曆 ICS 通用標題。仍有差距（誠實）：分點要人手傳彙總檔冇即時同步（中央版先有）；AI 係本機規則+可選自帶 Agent，唔係大型模型；成熟度係自我評估唔係認證。
+
+## 简体中文要点 / English key points
+本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.
+
+## v1.9.0 品質收尾（唔加新功能）
+全程式回歸測試、三尺寸版面再審、文件三語補齊、公開版 README 介紹優化、已知限制頁誠實列明（docs/KNOWN_LIMITATIONS.md）。之後停加功能，等真實機構回饋先決定下一步；唔接觸機構派試點、唔收款（Kenny 決定）。

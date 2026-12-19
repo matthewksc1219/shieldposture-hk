@@ -27,3 +27,6 @@
 中心將於［日期］為中心設備做漏洞檢查，只查設備保安狀態。輔導紀錄保密，唔會查個案內容；義工只睇自己負責範圍。唔會要求你提供個人密碼。如有疑問聯絡中心主任［姓名］。
 ### 教會版
 教會將於［日期］為堂內設備做漏洞檢查，只查設備保安狀態，唔監察會友內容，唔會要求你提供個人密碼。如有疑問聯絡影音/IT 同工［姓名］。
+
+## 简体中文要点 / English key points
+本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.

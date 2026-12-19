@@ -35,3 +35,6 @@ zip 解壓開 `index.html` 都用到：掃描/報告/圖/顧問本機功能照�
 
 ## 定時檢測 job（v1.5.0）
 中央伺服器每分鐘檢查排程，到時建立檢測 job（`GET /api/scan-jobs`、`POST /api/scan-jobs/run|claim|complete`，需登入及相應權限）；收集器/客戶端喺機構內領取、完成或回報失敗，失敗按重試間隔/上限再排。伺服器同時做本機情報比對摘要（資產數、相關 KEV、WiFi/雲端申報數）。漏檢狀態喺 API 同介面紅燈顯示。單機 PWA 瀏覽器關閉時唔會背景檢測。
+
+## 简体中文要点 / English key points
+本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.

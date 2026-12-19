@@ -32,3 +32,6 @@
 保留代數、3-2-1位置至少一份離線、成功失敗紀錄、漏備紅燈、定期還原驗證；程式只排程提醒檢查紀錄，
 唔存取複製機構檔案。帳戶檢查唔收集密碼；釣魚檢查本機唔開連結；合規清單唔代表認證。
 定位誠實：定期檢查+即時資訊+待辦跟進，唔係 SOC/24小時監控/即時入侵偵測。
+
+## 简体中文要点 / English key points
+本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.

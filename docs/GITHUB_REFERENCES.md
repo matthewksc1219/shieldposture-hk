@@ -15,3 +15,6 @@
 | nccgroup/ScoutSuite | 7,910；最後發版 2024-05-10 | GPL-2.0 | 多雲審計報告 | HTML 報告格式 | 活躍度風險高，唔作核心引擎 |
 
 整合任何開源程式碼前逐個安全及授權檢查（可疑網絡連線、私人資料讀取、額外 API Key），有疑慮停低報告。本產品 v1.0.0 零第三方依賴，冇抄任何項目程式碼。
+
+## 简体中文要点 / English key points
+本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.

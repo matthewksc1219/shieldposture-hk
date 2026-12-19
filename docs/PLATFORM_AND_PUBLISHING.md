@@ -13,3 +13,6 @@
 
 ## 變現建議
 免費版（本機全功能）+ 付費版（團隊資產上限、排程報告範本、優先支援）或機構授權（教會/學校/院舍/NGO 優惠；全版本永不賣廣告）。正式收款前處理商業登記/稅務、商標查核。永不賣廣告：冇廣告位、冇去廣告開關、冇廣告追蹤，任何版本/機構類型一致。
+
+## 简体中文要点 / English key points
+本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.

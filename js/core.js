@@ -4,7 +4,7 @@ Works in browser (window.SP) and Node (module.exports) for tests. */
 (function (root) {
 'use strict';
 
-var VERSION = '1.8.0';
+var VERSION = '1.9.0';
 var RISKY_PORTS = { 21: 'FTP', 23: 'Telnet', 445: 'SMB', 3389: 'RDP', 5900: 'VNC', 6379: 'Redis', 27017: 'MongoDB'};
 var SEV_DEDUCT = { critical: 15, high: 10, medium: 5, low: 2};
 var SEV_ORDER = { critical: 0, high: 1, medium: 2, low: 3, info: 4};
@@ -845,7 +845,7 @@ return '';
     if (role === 'staff') return ['home', 'scan', 'patch', 'report', 'devices', 'learn', 'guard', 'ops', 'help'];
     return mode === 'advanced'
       ? ['home', 'scan', 'assets', 'vulns', 'patch', 'network', 'cloud', 'ai', 'report', 'devices', 'learn', 'guard', 'ops', 'settings', 'help']
-      : ['home', 'scan', 'vulns', 'network', 'assets', 'patch', 'report', 'devices', 'learn', 'guard', 'ops', 'settings', 'help'];
+      : ['home', 'scan', 'vulns', 'network', 'assets', 'patch', 'ai', 'report', 'devices', 'learn', 'guard', 'ops', 'settings', 'help'];
   }
   function assignmentStatus(assignment, today) {
     if (!assignment) return 'open';

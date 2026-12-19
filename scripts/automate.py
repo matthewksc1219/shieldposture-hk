@@ -12,7 +12,7 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 DIST = ROOT / "dist"
 EXCLUDE_DIRS = {"dist", "screenshots", ".git", "__pycache__"}
 SECRET_RE = re.compile(
@@ -53,6 +53,21 @@ def main():
                     hits.append(f"{p.relative_to(ROOT)}: {m.group(0)[:12]}...")
     print("secret scan:", "CLEAN" if not hits else hits)
     ok &= not hits
+    # v1.9.0 quality: version consistency + no ads/trackers anywhere
+    core_v = re.search(r"VERSION = '([0-9.]+)'", (ROOT / "js/core.js").read_text(encoding="utf-8")).group(1)
+    vjson = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))["version"]
+    sw_v = re.search(r"shieldposture-hk-v([0-9.]+)", (ROOT / "sw.js").read_text(encoding="utf-8")).group(1)
+    consistent = core_v == vjson == sw_v == VERSION
+    print("version consistency:", core_v, vjson, sw_v, VERSION, "OK" if consistent else "MISMATCH")
+    ok &= consistent
+    tracker_re = re.compile(r"adsense|googletagmanager|google-analytics|doubleclick|data-ad-client|gtag\(|fbq\(", re.I)
+    tracker_hits = []
+    for p in files:
+        if p.suffix.lower() in {".js", ".html", ".css"} and "tests" not in p.parts:
+            if tracker_re.search(p.read_text(encoding="utf-8", errors="ignore")):
+                tracker_hits.append(str(p.relative_to(ROOT)))
+    print("ads/tracker scan:", "CLEAN" if not tracker_hits else tracker_hits)
+    ok &= not tracker_hits
 
     DIST.mkdir(exist_ok=True)
     zip_path = DIST / f"ShieldPostureHK-v{VERSION}.zip"

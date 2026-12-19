@@ -1,0 +1,5 @@
+{
+  "app": "ShieldPostureHK",
+  "version": "1.9.0",
+  "notes": "Quality closing release: regression, layout re-audit, trilingual docs, known limitations. Feature freeze pending real institution feedback. See CHANGELOG.md."
+}

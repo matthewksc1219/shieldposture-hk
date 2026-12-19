@@ -33,3 +33,6 @@
 
 ## 每月節奏
 每日睇 KEV（5 分鐘）；每週全掃；每月出簡單版報告畀管理層會議 + IT 跟進清單（專業版/修補跟進報告）。
+
+## 简体中文要点 / English key points
+本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.

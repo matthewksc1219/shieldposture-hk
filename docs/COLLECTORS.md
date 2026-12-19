@@ -19,3 +19,6 @@ Linux 收集器已喺 Ubuntu 24.04 實測；Windows/macOS 真機未驗（見 REA
 - Linux：ClamAV/EDR 工具偵測+病毒碼檔日期、dpkg.log patch 日期、磁碟/記憶體/開機日數。
 - macOS：XProtect/第三方 AV app、softwareupdate 歷史、磁碟/電池健康/開機日數。
 全部唯讀，唔自動安裝 patch，唔收集密碼。
+
+## 简体中文要点 / English key points
+本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.

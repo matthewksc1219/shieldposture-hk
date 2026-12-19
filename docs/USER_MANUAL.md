@@ -62,3 +62,6 @@ General mode: authorisation check → tap "Scan all vulnerabilities at once" →
 
 ## 多分點＋AI 加強＋防守管理＋日曆（v1.8.0）
 營運跟進頁：多分點總覽/預算/演練/合約/海報/回饋/版本提示。AI 頁：問答助手/弱點連鎖/廠商摘要/釣魚解釋/修補排期/異常/管理層摘要/培訓測驗。防護頁：政策庫/責任矩陣/成熟度/事件指揮/防守會議/防守日曆 ICS。詳見 docs/MULTI_SITE_GOVERNANCE_CALENDAR.md（三語要點）。
+
+## v1.9.0 品質收尾
+唔加新功能：回歸測試、版面再審、文件三語、已知限制頁。之後停加功能等真實機構回饋。

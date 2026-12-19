@@ -1,4 +1,9 @@
-# 守網安檢 ShieldPosture HK v1.8.0
+# 守網安檢 ShieldPosture HK v1.9.0
+
+> **俾邊個用**：學校、院舍、NGO、教會、中小企嘅 IT 負責人同管理層——冇專職保安團隊都用到。**點開始**：開網頁版一鍵示範（唔使登記），再用收集器加入自己設備。**界線**：唯讀檢測、修補先批准、資料只存本機/內網、永不賣廣告、唔係 SOC。已知限制見 docs/KNOWN_LIMITATIONS.md。
+> **谁适用**：学校、院舍、NGO、教会、中小企的 IT 负责人和管理层；一键示范不用登记；只读检测、资料只存本机/内网、永不卖广告、不是 SOC。
+> **Who it is for**: IT leads and management in schools, care homes, NGOs, churches and SMEs. One-click demo with no registration; read-only checks, data stays local/intranet, never any ads, not a SOC.
+
 
 機構內部用、簡單易用嘅**機構綜合安全中心（定期檢查+即時保安資訊+待辦跟進；唔係 SOC/24小時監控/即時入侵偵測） Vulnerability Check**（唔係滲透測試）：**一次過掃描所有漏洞**（已加入/已匯入資產）、健康分、漏洞清單（CVE/CVSS/KEV 格式）、修補計劃、雲端檢查清單、AI 分析（本機規則免費；可選最多 5 個自帶 Agent，本地/免費優先）。本機優先、唯讀檢測、修補先預覽批准。
 
