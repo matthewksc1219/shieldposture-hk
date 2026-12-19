@@ -4,7 +4,7 @@ Works in browser (window.SP) and Node (module.exports) for tests. */
 (function (root) {
 'use strict';
 
-var VERSION = '1.0.0';
+var VERSION = '1.1.0';
 var RISKY_PORTS = { 21: 'FTP', 23: 'Telnet', 445: 'SMB', 3389: 'RDP', 5900: 'VNC', 6379: 'Redis', 27017: 'MongoDB'};
 var SEV_DEDUCT = { critical: 15, high: 10, medium: 5, low: 2};
 var SEV_ORDER = { critical: 0, high: 1, medium: 2, low: 3};
@@ -12,23 +12,100 @@ var SEV_ORDER = { critical: 0, high: 1, medium: 2, low: 3};
 function clone(o) { return JSON.parse(JSON.stringify(o));}
 function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n));}
 
+
+/* ---------- organisation templates: company / school / care home / NGO / church ---------- */
+var ORG_TEMPLATES = {
+  company: { privacyKey: 'org_privacy_company', rooms: [
+    { name: '辦公室', template: 'office', floor: '1樓', owner: '行政部' },
+    { name: '會議室', template: 'meeting', floor: '1樓', owner: '行政部' },
+    { name: '伺服器房', template: 'server', floor: '1樓', owner: 'IT 部' },
+    { name: '財務室', template: 'finance', floor: '1樓', owner: '財務部' },
+    { name: '接待處', template: 'reception', floor: '地下', owner: '行政部' },
+    { name: '倉庫', template: 'warehouse', floor: '地下', owner: '倉務部' } ] },
+  school: { privacyKey: 'org_privacy_school', rooms: [
+    { name: '課室', nameKey: 'org_room_classroom', template: 'classroom', floor: '1樓', owner: 'IT 統籌' },
+    { name: '電腦室', nameKey: 'org_room_computer', template: 'classroom', floor: '1樓', owner: 'IT 統籌' },
+    { name: '圖書館', nameKey: 'org_room_library', template: 'activity', floor: '地下', owner: '圖書館主任' },
+    { name: '教員室', nameKey: 'org_room_staffroom', template: 'office', floor: '1樓', owner: '校務處' },
+    { name: '校務處', nameKey: 'org_room_schooloffice', template: 'office', floor: '地下', owner: '校務處' },
+    { name: '禮堂', nameKey: 'org_room_hall', template: 'activity', floor: '地下', owner: '總務組' },
+    { name: '伺服器房', nameKey: 'room_tpl_server', template: 'server', floor: '1樓', owner: 'IT 統籌' } ] },
+  carehome: { privacyKey: 'org_privacy_carehome', rooms: [
+    { name: '護士站', nameKey: 'org_room_nurse', template: 'office', floor: '1樓', owner: '護士主管' },
+    { name: '藥房/藥物室', nameKey: 'org_room_pharmacy', template: 'custom', floor: '1樓', owner: '護士主管' },
+    { name: '院友房間區', nameKey: 'org_room_resident', template: 'custom', floor: '2樓', owner: '院長' },
+    { name: '活動室', nameKey: 'room_tpl_activity', template: 'activity', floor: '地下', owner: '社工' },
+    { name: '辦公室', nameKey: 'room_tpl_office', template: 'office', floor: '地下', owner: '行政' },
+    { name: '廚房', nameKey: 'org_room_kitchen', template: 'custom', floor: '地下', owner: '行政' },
+    { name: '伺服器房', nameKey: 'room_tpl_server', template: 'server', floor: '地下', owner: '行政' } ] },
+  ngo: { privacyKey: 'org_privacy_ngo', rooms: [
+    { name: '活動室', nameKey: 'room_tpl_activity', template: 'activity', floor: '地下', owner: '中心主任' },
+    { name: '輔導室', nameKey: 'org_room_counselling', template: 'custom', floor: '1樓', owner: '社工' },
+    { name: '辦公室', nameKey: 'room_tpl_office', template: 'office', floor: '1樓', owner: '行政' },
+    { name: '接待處', nameKey: 'room_tpl_reception', template: 'reception', floor: '地下', owner: '中心主任' },
+    { name: '分中心', nameKey: 'org_room_branch', template: 'office', site: '分中心', floor: '地下', owner: '中心主任' },
+    { name: '伺服器房', nameKey: 'room_tpl_server', template: 'server', floor: '1樓', owner: '行政' } ] },
+  church: { privacyKey: 'org_privacy_church', rooms: [
+    { name: '禮堂', nameKey: 'org_room_hall', template: 'activity', floor: '地下', owner: '堂務' },
+    { name: '辦公室', nameKey: 'room_tpl_office', template: 'office', floor: '1樓', owner: '堂務' },
+    { name: '活動室', nameKey: 'room_tpl_activity', template: 'activity', floor: '1樓', owner: '堂務' },
+    { name: '接待處', nameKey: 'room_tpl_reception', template: 'reception', floor: '地下', owner: '堂務' },
+    { name: '伺服器房', nameKey: 'room_tpl_server', template: 'server', floor: '1樓', owner: '影音/IT' } ] }
+};
+function applyOrgTemplate(state, orgType, labels) {
+  var tpl = ORG_TEMPLATES[orgType];
+  if (!tpl) return 0;
+  state.orgType = orgType;
+  state.rooms = state.rooms || [];
+  var added = 0;
+  tpl.rooms.forEach(function (r, i) {
+    var name = (labels && labels[i]) || r.name;
+    var exists = state.rooms.some(function (x) {
+      return x.name === name && (x.floor || '') === (r.floor || '') && (x.site || '') === (r.site || '');
+    });
+    if (!exists) {
+      addRoom(state, { name: name, template: r.template, floor: r.floor || '', site: r.site || '', owner: r.owner || '' });
+      added++;
+    }
+  });
+  return added;
+}
+function orgRoleKey(orgType, role) {
+  var valid = ['company', 'school', 'carehome', 'ngo', 'church'];
+  var org = valid.indexOf(orgType) >= 0 ? orgType : 'company';
+  return 'org_role_' + org + '_' + role;
+}
+
 /* ---------- demo data (clearly labelled, NOT real CVE data) ---------- */
-function demoData() {
-return {
-demo: true,
+function demoData(orgType) {
+var demo = {
+demo: true, orgType: orgType || 'company',
+rooms: [
+{ id: 'room-office', name: '辦公室', site: '總公司', floor: '1樓', template: 'office', owner: '行政部', demo: true },
+{ id: 'room-meeting', name: '會議室', site: '總公司', floor: '1樓', template: 'meeting', owner: '行政部', demo: true },
+{ id: 'room-server', name: '伺服器房', site: '總公司', floor: '1樓', template: 'server', owner: 'IT 部', demo: true },
+{ id: 'room-finance', name: '財務室', site: '總公司', floor: '1樓', template: 'finance', owner: '財務部', demo: true },
+{ id: 'room-warehouse', name: '倉庫', site: '總公司', floor: '地下', template: 'warehouse', owner: '倉務部', demo: true }
+],
 assets: [
-{ id: 'demo-router', name: '家中路由器 Router', type: 'network', os: 'RouterOS (示範)', version: '6.49', host: '192.168.1.1', lastSeen: '2026-12-19', demo: true,
+{ id: 'demo-router', roomId: 'room-server', name: '家中路由器 Router', type: 'network', os: 'RouterOS (示範)', version: '6.49', host: '192.168.1.1', lastSeen: '2026-12-19', demo: true,
 checks: { updates: 'overdue', firewall: true, antivirus: null, encryption: null, backup: false, mfa: false, openPorts: [23, 80], eol: false}},
-{ id: 'demo-win', name: '辦公室 Windows 電腦', type: 'windows', os: 'Windows 11', version: '23H2', host: 'OFFICE-PC01', lastSeen: '2026-12-19', demo: true,
+{ id: 'demo-win', roomId: 'room-office', name: '辦公室 Windows 電腦', type: 'windows', os: 'Windows 11', version: '23H2', host: 'OFFICE-PC01', lastSeen: '2026-12-19', demo: true,
 checks: { updates: 'pending', firewall: true, antivirus: true, encryption: false, backup: true, mfa: null, openPorts: [3389], eol: false}},
-{ id: 'demo-linux', name: 'Linux 伺服器', type: 'linux', os: 'Ubuntu', version: '22.04 LTS', host: 'srv-demo', lastSeen: '2026-12-18', demo: true,
+{ id: 'demo-linux', roomId: 'room-server', name: 'Linux 伺服器', type: 'linux', os: 'Ubuntu', version: '22.04 LTS', host: 'srv-demo', lastSeen: '2026-12-18', demo: true,
 checks: { updates: 'ok', firewall: true, antivirus: false, encryption: true, backup: true, mfa: null, openPorts: [22, 443], eol: false}},
-{ id: 'demo-oldwin', name: '舊 Windows 10 電腦', type: 'windows', os: 'Windows 10', version: '21H2', host: 'OLD-PC', lastSeen: '2026-12-10', demo: true,
+{ id: 'demo-oldwin', roomId: 'room-warehouse', name: '舊 Windows 10 電腦', type: 'windows', os: 'Windows 10', version: '21H2', host: 'OLD-PC', lastSeen: '2026-12-10', demo: true,
 checks: { updates: 'overdue', firewall: false, antivirus: false, encryption: false, backup: false, mfa: null, openPorts: [445], eol: true}},
-{ id: 'demo-cloud', name: '雲端帳戶 Cloud account', type: 'cloud', os: 'Microsoft Azure (示範)', version: '-', host: 'demo-subscription', lastSeen: '2026-12-19', demo: true,
+{ id: 'demo-cloud', roomId: 'room-cloud', name: '雲端帳戶 Cloud account', type: 'cloud', os: 'Microsoft Azure (示範)', version: '-', host: 'demo-subscription', lastSeen: '2026-12-19', demo: true,
 checks: { updates: null, firewall: true, antivirus: null, encryption: true, backup: false, mfa: false, openPorts: [], eol: false}},
-{ id: 'demo-web', name: '網站 Website', type: 'web', os: 'WordPress (示範)', version: '6.4', host: 'demo.example', lastSeen: '2026-12-19', demo: true,
-checks: { updates: 'pending', firewall: null, antivirus: null, encryption: true, backup: true, mfa: false, openPorts: [443], eol: false}}
+{ id: 'demo-web', roomId: 'room-cloud', name: '網站 Website', type: 'web', os: 'WordPress (示範)', version: '6.4', host: 'demo.example', lastSeen: '2026-12-19', demo: true,
+checks: { updates: 'pending', firewall: null, antivirus: null, encryption: true, backup: true, mfa: false, openPorts: [443], eol: false}},
+{ id: 'demo-printer', roomId: 'room-meeting', name: '會議室打印機', type: 'network', os: 'Printer firmware (示範)', version: '2.1', host: 'PRN-MEET', lastSeen: '2026-12-19', demo: true,
+checks: { updates: 'pending', firewall: true, antivirus: null, encryption: null, backup: null, mfa: null, openPorts: [9100], eol: false}},
+{ id: 'demo-finance-pc', roomId: 'room-finance', name: '財務室電腦', type: 'windows', os: 'Windows 11', version: '24H2', host: 'FIN-PC01', lastSeen: '2026-12-19', demo: true,
+checks: { updates: 'ok', firewall: true, antivirus: true, encryption: true, backup: true, mfa: null, openPorts: [], eol: false}},
+{ id: 'demo-nas', roomId: 'room-server', name: 'NAS 備份機', type: 'linux', os: 'NAS OS (示範)', version: '5.2', host: 'nas-demo', lastSeen: '2026-12-19', demo: true,
+checks: { updates: 'ok', firewall: true, antivirus: null, encryption: true, backup: true, mfa: true, openPorts: [443], eol: false}}
 ],
 vulns: [
 { id: 'DEMO-2026-001', demo: true, title: '路由器韌體過舊（示範漏洞，非真實 CVE）', cvss: 9.1, kev: true, assetIds: ['demo-router'],
@@ -42,6 +119,21 @@ fix: '備份網站後更新核心與外掛，移除用不到的外掛。', url: 
 source: '示範資料（格式參考 NVD）', date: '2026-12-19', effortMins: 20}
 ]
 };
+if (orgType && orgType !== 'company' && ORG_TEMPLATES[orgType]) {
+  var orgRooms = ORG_TEMPLATES[orgType].rooms.map(function (r, i) {
+    return { id: 'room-org-' + i, name: r.name, site: r.site || '', floor: r.floor || '',
+      template: r.template, owner: r.owner || '', demo: true };
+  });
+  demo.rooms = orgRooms;
+  var map = { 'demo-router': 6, 'demo-win': 0, 'demo-linux': 6, 'demo-oldwin': 0,
+    'demo-printer': 1, 'demo-finance-pc': 2, 'demo-nas': 6 };
+  demo.assets.forEach(function (a) {
+    if (a.type === 'cloud' || a.type === 'web') { a.roomId = 'room-cloud'; return; }
+    var idx = Math.min(map[a.id] !== undefined ? map[a.id] : 0, orgRooms.length - 1);
+    a.roomId = orgRooms[idx].id;
+  });
+}
+return demo;
 }
 
 /* ---------- findings from asset checks (local rules) ---------- */
@@ -176,7 +268,7 @@ type: ['network', 'windows', 'linux', 'macos', 'cloud', 'web'].indexOf(raw.type)
 os: String(raw.os || ''), version: String(raw.version || ''),
 host: String(raw.host || raw.hostname || raw.ip || ''),
 lastSeen: String(raw.lastSeen || raw.collectedAt || '').slice(0, 10),
-demo:!!raw.demo,
+demo:!!raw.demo, roomId: String(raw.roomId || ''), site: String(raw.site || ''), floor: String(raw.floor || ''), roomName: String(raw.roomName || raw.room || ''),
 softwareCount: typeof raw.softwareCount === 'number'? raw.softwareCount: null,
 checks: {
 updates: ['ok', 'pending', 'overdue'].indexOf(c.updates) >= 0? c.updates: null,
@@ -204,7 +296,8 @@ fix: String(v.fix || ''), url: String(v.url || ''), source: String(v.source || '
 date: String(v.date || ''), demo:!!v.demo, effortMins: Number(v.effortMins) || 30};
 });
 }
-return { assets: assets, vulns: vulns, collector: data && data.collector? String(data.collector): ''};
+var rooms = (data && Array.isArray(data.rooms)) ? data.rooms.map(normalizeRoom).filter(Boolean) : [];
+return { assets: assets, vulns: vulns, rooms: rooms, collector: data && data.collector? String(data.collector): ''};
 }
 
 function parseCSV(text) {
@@ -218,13 +311,13 @@ var row = {};
 head.forEach(function (h, j) { row[h] = cells[j] || '';});
 function yn(v) { v = String(v || '').toLowerCase(); return v === 'yes' || v === 'true' || v === '1' || v === '是'? true: (v === 'no' || v === 'false' || v === '0' || v === '否'? false: null);}
 assets.push(normalizeAsset({
-name: row.name, type: row.type, os: row.os, version: row.version, host: row.host || row.ip,
+name: row.name, type: row.type, os: row.os, version: row.version, host: row.host || row.ip, roomId: row.roomid || '', roomName: row.room || '', site: row.site || '', floor: row.floor || '',
 checks: { updates: row.updates || null, firewall: yn(row.firewall), antivirus: yn(row.antivirus),
 encryption: yn(row.encryption), backup: yn(row.backup), mfa: yn(row.mfa),
 openPorts: row.openports? row.openports.split(/[;]+/).filter(Boolean): [], eol: yn(row.eol) === true}
 }));
 }
-return { assets: assets.filter(Boolean), vulns: []};
+return { assets: assets.filter(Boolean), vulns: [], rooms: []};
 }
 
 /* ---------- export / privacy ---------- */
@@ -240,7 +333,7 @@ return obj;
 }
 function exportState(state) {
 return stripSecrets({ app: 'ShieldPostureHK', version: VERSION, exportedAt: new Date().toISOString(),
-demo:!!state.demo, assets: state.assets || [], vulns: state.vulns || [], history: state.history || []});
+demo:!!state.demo, orgType: state.orgType || 'company', rooms: state.rooms || [], assets: state.assets || [], vulns: state.vulns || [], history: state.history || []});
 }
 /* Anonymous summary for optional AI: counts only, no hostnames/IPs/names. */
 function anonymizedSummary(state) {
@@ -404,6 +497,9 @@ return '';
       if (mask) { c.host = maskValue(c.host); c.name = maskValue(c.name); }
       c.score = Math.round(assetScore(a, state.vulns));
       c.findings = assetFindings(a).map(function (f) { return f.code; });
+      var rm = roomById(state, assetRoomId(state, a));
+      c.roomId = rm ? rm.id : ''; c.roomName = rm ? (mask ? maskValue(rm.name) : rm.name) : '';
+      c.site = rm ? (rm.site || '') : ''; c.floor = rm ? (rm.floor || '') : '';
       return c;
     });
     var vulns = (state.vulns || []).map(function (v) {
@@ -430,6 +526,13 @@ return '';
     var diff = hist.length >= 2
       ? diffScans(hist[hist.length - 2].signatures, hist[hist.length - 1].signatures)
       : { newItems: [], fixedItems: [], persistentItems: sum.signatures };
+    var roomRows = roomSummary(state).map(function (r) {
+      return { id: r.room.id, name: mask ? maskValue(r.room.name) : r.room.name,
+        site: r.room.site || '', floor: r.room.floor || '', owner: mask ? maskValue(r.room.owner || '') : (r.room.owner || ''),
+        assetCount: r.assetCount, score: r.score, counts: r.counts, critical: r.counts.critical,
+        worstAsset: r.worstAsset ? (mask ? maskValue(r.worstAsset.name) : r.worstAsset.name) : '',
+        worstScore: r.worstAsset ? r.worstAsset.score : null };
+    });
     var sources = [];
     (state.vulns || []).forEach(function (v) {
       var label = (v.source || 'unknown') + ' (' + (v.date || '?') + ')';
@@ -437,7 +540,7 @@ return '';
     });
     var data = {
       app: 'ShieldPostureHK', version: VERSION, kind: kind || 'simple',
-      generatedAt: new Date().toISOString(), demo: !!state.demo, masked: mask,
+      generatedAt: new Date().toISOString(), demo: !!state.demo, masked: mask, orgType: state.orgType || 'company',
       score: sum.score, counts: sum.counts, total: sum.total,
       top: sum.top.map(function (f) {
         var c = clone(f);
@@ -448,6 +551,7 @@ return '';
       scope: { assetCount: (state.assets || []).length,
         byType: anonymizedSummary(state).assetsByType },
       sources: sources,
+      rooms: roomRows,
       uncovered: uncoveredList(state, state.cloudDone || {})
     };
     if (kind === 'pro') {
@@ -547,68 +651,298 @@ return '';
     var sc = assetScore(asset, state.vulns);
     return sc >= 85 ? 'green' : (sc >= 65 ? 'yellow' : 'red');
   }
+  /* ---------- rooms: site -> floor -> room -> device ---------- */
+  var ROOM_TEMPLATES = ['office', 'meeting', 'server', 'reception', 'finance', 'it', 'warehouse', 'classroom', 'activity', 'cloud', 'custom'];
+  var CLOUD_ROOM = { id: 'room-cloud', name: '雲端 Cloud', site: '', floor: '', template: 'cloud', owner: 'IT 部', virtual: true };
+  var UNASSIGNED_ROOM = { id: 'room-unassigned', name: '未分配', site: '', floor: '', template: 'custom', owner: '', virtual: true };
+  function normalizeRoom(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.name) return null;
+    return { id: String(raw.id || ('room-' + Math.random().toString(36).slice(2, 9))),
+      name: String(raw.name), site: String(raw.site || ''), floor: String(raw.floor || ''),
+      template: ROOM_TEMPLATES.indexOf(raw.template) >= 0 ? raw.template : 'custom',
+      owner: String(raw.owner || ''), demo: !!raw.demo, virtual: !!raw.virtual };
+  }
+  function effectiveRooms(state) {
+    var rooms = (state.rooms || []).map(normalizeRoom).filter(Boolean)
+      .filter(function (r) { return r.id !== CLOUD_ROOM.id && r.id !== UNASSIGNED_ROOM.id; });
+    rooms.push(clone(CLOUD_ROOM));
+    var hasUnassigned = (state.assets || []).some(function (a) { return !assetRoomId(state, a); });
+    if (hasUnassigned) rooms.push(clone(UNASSIGNED_ROOM));
+    return rooms;
+  }
+  function roomById(state, id) {
+    if (id === CLOUD_ROOM.id) return clone(CLOUD_ROOM);
+    if (id === UNASSIGNED_ROOM.id) return clone(UNASSIGNED_ROOM);
+    var found = (state.rooms || []).filter(function (r) { return r.id === id; })[0];
+    return found ? normalizeRoom(found) : null;
+  }
+  function assetRoomId(state, asset) {
+    if (!asset) return '';
+    if (asset.roomId === CLOUD_ROOM.id) return CLOUD_ROOM.id;
+    if (asset.roomId && (state.rooms || []).some(function (r) { return r.id === asset.roomId; })) return asset.roomId;
+    if (asset.type === 'cloud' || asset.type === 'web') return CLOUD_ROOM.id;
+    return '';
+  }
+  function addRoom(state, raw) {
+    var room = normalizeRoom(raw);
+    if (!room) return null;
+    state.rooms = state.rooms || [];
+    if (state.rooms.some(function (r) { return r.id === room.id; })) room.id = room.id + '-' + Math.random().toString(36).slice(2, 6);
+    state.rooms.push(room);
+    return room;
+  }
+  function renameRoom(state, id, patch) {
+    if (id === CLOUD_ROOM.id || id === UNASSIGNED_ROOM.id) return false;
+    var room = (state.rooms || []).filter(function (r) { return r.id === id; })[0];
+    if (!room) return false;
+    ['name', 'site', 'floor', 'owner', 'template'].forEach(function (k) {
+      if (patch && patch[k] !== undefined && String(patch[k]).trim()) room[k] = String(patch[k]).trim();
+    });
+    return true;
+  }
+  function deleteRoom(state, id) {
+    if (id === CLOUD_ROOM.id || id === UNASSIGNED_ROOM.id) return false;
+    var before = (state.rooms || []).length;
+    state.rooms = (state.rooms || []).filter(function (r) { return r.id !== id; });
+    if (state.rooms.length === before) return false;
+    (state.assets || []).forEach(function (a) { if (a.roomId === id) a.roomId = ''; });
+    return true;
+  }
+  function assignAssets(state, assetIds, roomId) {
+    if (roomId && !roomById(state, roomId)) return 0;
+    var n = 0;
+    (state.assets || []).forEach(function (a) {
+      if ((assetIds || []).indexOf(a.id) >= 0) { a.roomId = roomId || ''; n++; }
+    });
+    return n;
+  }
+  function roomSummary(state) {
+    return effectiveRooms(state).map(function (room) {
+      var assets = (state.assets || []).filter(function (a) {
+        var rid = assetRoomId(state, a);
+        return room.id === UNASSIGNED_ROOM.id ? !rid : rid === room.id;
+      });
+      var counts = { critical: 0, high: 0, medium: 0, low: 0 };
+      var worst = null, scoreSum = 0;
+      assets.forEach(function (a) {
+        var sc = Math.round(assetScore(a, state.vulns));
+        scoreSum += sc;
+        if (!worst || sc < worst.score) worst = { id: a.id, name: a.name, score: sc };
+        assetFindings(a).forEach(function (f) { counts[f.severity]++; });
+      });
+      (state.vulns || []).forEach(function (v) {
+        var inRoom = (v.assetIds || []).some(function (id) {
+          return assets.some(function (a) { return a.id === id; });
+        });
+        if (inRoom) counts[vulnSeverity(v)]++;
+      });
+      var score = assets.length ? Math.round(scoreSum / assets.length) : null;
+      return { room: room, assetCount: assets.length, assetIds: assets.map(function (a) { return a.id; }),
+        score: score, band: scoreBand(score), counts: counts, worstAsset: worst,
+        health: score === null ? 'yellow' : (score >= 85 ? 'green' : (score >= 65 ? 'yellow' : 'red')) };
+    });
+  }
+  function roomCsvRows(state) {
+    var rows = [['room_id', 'room', 'site', 'floor', 'template', 'owner', 'asset_id', 'asset_name', 'host']];
+    effectiveRooms(state).forEach(function (room) {
+      var assets = (state.assets || []).filter(function (a) {
+        var rid = assetRoomId(state, a);
+        return room.id === UNASSIGNED_ROOM.id ? !rid : rid === room.id;
+      });
+      if (!assets.length) rows.push([room.id, room.name, room.site || '', room.floor || '', room.template, room.owner || '', '', '', '']);
+      assets.forEach(function (a) {
+        rows.push([room.id, room.name, room.site || '', room.floor || '', room.template, room.owner || '', a.id, a.name, a.host || '']);
+      });
+    });
+    return rows;
+  }
+  /* Parse room CSV (export format or simple room,site,floor,asset_name). Returns rooms + assignments by asset id/name/host. */
+  function parseRoomCSV(text) {
+    var lines = String(text).split(/\r?\n/).filter(function (l) { return l.trim(); });
+    if (lines.length < 2) return { rooms: [], assignments: [] };
+    function splitCsv(line) {
+      var out = [], cur = '', q = false;
+      for (var i = 0; i < line.length; i++) {
+        var ch = line[i];
+        if (q) { if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+        else if (ch === '"') q = true;
+        else if (ch === ',') { out.push(cur.trim()); cur = ''; }
+        else cur += ch;
+      }
+      out.push(cur.trim()); return out;
+    }
+    var head = splitCsv(lines[0]).map(function (h) { return h.toLowerCase(); });
+    var roomsByKey = {}, rooms = [], assignments = [];
+    for (var i = 1; i < lines.length; i++) {
+      var cells = splitCsv(lines[i]), row = {};
+      head.forEach(function (h, j) { row[h] = cells[j] || ''; });
+      var roomName = row.room || row.room_name || '';
+      if (!roomName) continue;
+      var key = (row.room_id || '') + '|' + roomName + '|' + (row.site || '') + '|' + (row.floor || '');
+      if (!roomsByKey[key]) {
+        var room = normalizeRoom({ id: row.room_id || undefined, name: roomName, site: row.site,
+          floor: row.floor, template: row.template, owner: row.owner });
+        roomsByKey[key] = room; rooms.push(room);
+      }
+      if (row.asset_id || row.asset_name || row.host) {
+        assignments.push({ roomId: roomsByKey[key].id, assetId: row.asset_id || '',
+          assetName: row.asset_name || '', host: row.host || '' });
+      }
+    }
+    return { rooms: rooms, assignments: assignments };
+  }
+  function applyRoomImport(state, parsed) {
+    state.rooms = state.rooms || [];
+    var idMap = {};
+    (parsed.rooms || []).forEach(function (r) {
+      if (r.id === CLOUD_ROOM.id || r.id === UNASSIGNED_ROOM.id) { idMap[r.id] = r.id; return; }
+      var existing = state.rooms.filter(function (x) { return x.id === r.id; })[0] ||
+        state.rooms.filter(function (x) { return x.name === r.name && (x.site || '') === (r.site || '') && (x.floor || '') === (r.floor || ''); })[0];
+      if (existing) { idMap[r.id] = existing.id; }
+      else { var added = addRoom(state, r); idMap[r.id] = added.id; }
+    });
+    var n = 0;
+    (parsed.assignments || []).forEach(function (asg) {
+      var asset = (state.assets || []).filter(function (a) {
+        return (asg.assetId && a.id === asg.assetId) || (asg.host && a.host === asg.host) ||
+          (asg.assetName && a.name === asg.assetName);
+      })[0];
+      if (asset && idMap[asg.roomId]) { asset.roomId = idMap[asg.roomId]; n++; }
+    });
+    return n;
+  }
+
   function buildDiagram(state, kind) {
-    var nodes = [], edges = [];
+    var nodes = [], edges = [], roomBoxes = [];
     function add(id, label, type, x, y, extra) {
-      var n = { id: id, label: label, type: type, x: x, y: y, group: '', note: '', manual: false };
+      var n = { id: id, label: label, type: type, x: x, y: y, group: '', note: '', manual: false, roomId: '' };
       if (extra) Object.keys(extra).forEach(function (k) { n[k] = extra[k]; });
       nodes.push(n); return n;
     }
-    if (kind === 'arch') {
-      add('internet', 'Internet', 'cloud', 400, 40, { group: 'external' });
-      add('auth', 'Identity / MFA', 'auth', 120, 160, { group: 'internal' });
-      add('backup', 'Backup', 'backup', 680, 160, { group: 'internal' });
-      var webs = (state.assets || []).filter(function (a) { return a.type === 'web'; });
-      var clouds = (state.assets || []).filter(function (a) { return a.type === 'cloud'; });
-      var servers = (state.assets || []).filter(function (a) { return a.type === 'linux' || a.type === 'windows'; });
-      webs.forEach(function (a, i) {
-        add('n-' + a.id, a.name, 'web', 160 + i * 220, 160, { assetId: a.id, health: nodeHealth(state, a), group: 'external' });
-        edges.push({ from: 'internet', to: 'n-' + a.id, inferred: true });
-        edges.push({ from: 'auth', to: 'n-' + a.id, inferred: true });
-      });
-      servers.forEach(function (a, i) {
-        add('n-' + a.id, a.name, 'server', 120 + (i % 4) * 190, 320 + Math.floor(i / 4) * 130,
-          { assetId: a.id, health: nodeHealth(state, a), group: 'internal' });
-        edges.push({ from: 'backup', to: 'n-' + a.id, inferred: true });
-      });
-      clouds.forEach(function (a, i) {
-        add('n-' + a.id, a.name, 'cloud', 560 + i * 200, 320, { assetId: a.id, health: nodeHealth(state, a), group: 'cloud' });
-        edges.push({ from: 'internet', to: 'n-' + a.id, inferred: true });
-      });
-      if (!webs.length && !clouds.length && !servers.length) {
-        add('uncovered', 'uncovered', 'unknown', 400, 320, { group: 'uncovered' });
+    add('internet', 'Internet', 'cloud', 400, 42, { group: 'external' });
+    var summaries = roomSummary(state);
+    var y = 104;
+    var assetNodeId = {};
+    summaries.forEach(function (sum) {
+      var room = sum.room;
+      var assets = sum.assetIds.map(function (id) {
+        return (state.assets || []).filter(function (a) { return a.id === id; })[0];
+      }).filter(Boolean);
+      if (kind === 'arch') {
+        assets = assets.filter(function (a) { return a.type !== 'macos' && a.type !== 'phone'; });
       }
-      return { kind: kind, nodes: nodes, edges: edges };
-    }
-    /* network diagram */
-    add('internet', 'Internet', 'cloud', 400, 40, { group: 'external' });
-    var routers = (state.assets || []).filter(function (a) { return a.type === 'network'; });
-    var others = (state.assets || []).filter(function (a) { return a.type !== 'network' && a.type !== 'cloud'; });
-    var clouds2 = (state.assets || []).filter(function (a) { return a.type === 'cloud'; });
-    if (routers.length) {
-      routers.forEach(function (a, i) {
-        add('n-' + a.id, a.name, 'router', 280 + i * 240, 150, { assetId: a.id, health: nodeHealth(state, a), group: 'network' });
-        edges.push({ from: 'internet', to: 'n-' + a.id, inferred: true });
+      var rows = Math.max(1, Math.ceil(Math.max(assets.length, 1) / 4));
+      var boxH = 58 + rows * 112 + 14;
+      roomBoxes.push({ id: room.id, name: room.name, site: room.site || '', floor: room.floor || '',
+        x: 14, y: y, w: 792, h: boxH, assetCount: assets.length, score: sum.score, health: sum.health });
+      if (!assets.length) {
+        add('empty-' + room.id, room.name + ' (0)', 'unknown', 400, y + 78,
+          { roomId: room.id, group: room.name, health: 'yellow' });
+      }
+      assets.forEach(function (a, i) {
+        var col = i % 4, row = Math.floor(i / 4);
+        var type = kind === 'arch'
+          ? (a.type === 'web' ? 'web' : a.type === 'cloud' ? 'cloud' : a.type === 'network' ? 'router' : 'server')
+          : (a.type === 'network' ? 'router' : a.type);
+        add('n-' + a.id, a.name, type, 112 + col * 198, y + 86 + row * 112,
+          { assetId: a.id, health: nodeHealth(state, a), group: room.name, roomId: room.id });
+        assetNodeId[a.id] = 'n-' + a.id;
+      });
+      y += boxH + 22;
+    });
+    if (kind === 'arch') {
+      add('auth', 'Identity / MFA', 'auth', 150, y + 44, { group: 'internal' });
+      add('backup', 'Backup', 'backup', 650, y + 44, { group: 'internal' });
+      y += 104;
+      (state.assets || []).forEach(function (a) {
+        var nid = assetNodeId[a.id]; if (!nid) return;
+        if (a.type === 'web' || a.type === 'cloud') {
+          edges.push({ from: 'internet', to: nid, inferred: true });
+          edges.push({ from: 'auth', to: nid, inferred: true });
+        } else {
+          edges.push({ from: 'backup', to: nid, inferred: true });
+        }
       });
     } else {
-      add('router-unknown', 'router?', 'router', 400, 150, { group: 'uncovered', health: 'yellow' });
-      edges.push({ from: 'internet', to: 'router-unknown', inferred: true });
+      var routers = (state.assets || []).filter(function (a) { return a.type === 'network'; });
+      var hubId = routers.length ? 'n-' + routers[0].id : null;
+      if (!hubId) {
+        add('router-unknown', 'router?', 'router', 400, y + 44, { group: 'uncovered', health: 'yellow' });
+        hubId = 'router-unknown'; y += 104;
+      }
+      edges.push({ from: 'internet', to: hubId, inferred: true });
+      (state.assets || []).forEach(function (a) {
+        var nid = assetNodeId[a.id]; if (!nid || nid === hubId) return;
+        if (a.type === 'cloud' || a.type === 'web') edges.push({ from: 'internet', to: nid, inferred: true });
+        else edges.push({ from: hubId, to: nid, inferred: true });
+      });
+      var unc = uncoveredList(state, state.cloudDone || {});
+      if (unc.length) {
+        add('uncovered-zone', 'uncovered (' + unc.length + ')', 'unknown', 400, y + 44, { group: 'uncovered', health: 'yellow' });
+        y += 104;
+      }
     }
-    var hubId = routers.length ? 'n-' + routers[0].id : 'router-unknown';
-    others.forEach(function (a, i) {
-      var col = i % 4, row = Math.floor(i / 4);
-      add('n-' + a.id, a.name, a.type, 90 + col * 210, 300 + row * 140,
-        { assetId: a.id, health: nodeHealth(state, a), group: a.dept || a.type });
-      edges.push({ from: hubId, to: 'n-' + a.id, inferred: true });
-    });
-    clouds2.forEach(function (a, i) {
-      add('n-' + a.id, a.name, 'cloud', 640 + i * 180, 150, { assetId: a.id, health: nodeHealth(state, a), group: 'cloud' });
-      edges.push({ from: 'internet', to: 'n-' + a.id, inferred: true });
-    });
-    var unc = uncoveredList(state, state.cloudDone || {});
-    if (unc.length) add('uncovered-zone', 'uncovered (' + unc.length + ')', 'unknown', 400, 300 + Math.ceil(Math.max(others.length, 1) / 4) * 140, { group: 'uncovered', health: 'yellow' });
-    return { kind: 'network', nodes: nodes, edges: edges };
+    return { kind: kind, nodes: nodes, edges: edges, rooms: roomBoxes, width: 820, height: y + 30 };
   }
+  /* Filter a diagram to all / one room / one floor. Outside links become labelled stubs. */
+  function filterDiagram(diagram, state, filter) {
+    filter = filter || { mode: 'all' };
+    if (!filter.mode || filter.mode === 'all') return diagram;
+    var rooms = effectiveRooms(state);
+    var inScopeRoom = {};
+    rooms.forEach(function (r) {
+      if (filter.mode === 'room' && r.id === filter.roomId) inScopeRoom[r.id] = true;
+      if (filter.mode === 'floor' && (r.floor || '') === (filter.floor || '') &&
+          (!filter.site || (r.site || '') === filter.site)) inScopeRoom[r.id] = true;
+    });
+    var byId = {};
+    diagram.nodes.forEach(function (n) { byId[n.id] = n; });
+    function nodeInScope(n) {
+      if (n.id === 'internet') return true;
+      if (n.roomId) return !!inScopeRoom[n.roomId];
+      return filter.mode === 'floor' ? false : false;
+    }
+    var kept = diagram.nodes.filter(nodeInScope);
+    var keptIds = {};
+    kept.forEach(function (n) { keptIds[n.id] = true; });
+    var stubs = {}, edges = [];
+    diagram.edges.forEach(function (e) {
+      var aIn = keptIds[e.from], bIn = keptIds[e.to];
+      if (aIn && bIn) { edges.push(e); return; }
+      if (!aIn && !bIn) return;
+      var outside = aIn ? byId[e.to] : byId[e.from];
+      if (!outside) return;
+      var room = outside.roomId ? roomById(state, outside.roomId) : null;
+      var stubId = 'ext-' + (outside.roomId || outside.id);
+      if (!stubs[stubId]) {
+        stubs[stubId] = { id: stubId, label: room ? room.name : outside.label, type: outside.type,
+          x: 400, y: 42, group: room ? room.name : (outside.group || ''), note: '', manual: false,
+          roomId: outside.roomId || '', external: true, externalRoom: room ? room.name : '',
+          health: outside.health || 'yellow' };
+        if (outside.id === 'internet') { stubs[stubId].label = 'Internet'; }
+      }
+      var extEdge = aIn ? { from: e.from, to: stubId, inferred: e.inferred, external: true }
+                        : { from: stubId, to: e.to, inferred: e.inferred, external: true };
+      if (!edges.some(function (x) { return x.from === extEdge.from && x.to === extEdge.to; })) edges.push(extEdge);
+    });
+    var stubList = Object.keys(stubs).map(function (k, i) {
+      var st = stubs[k];
+      st.x = 130 + (i % 4) * 190; st.y = 42 + Math.floor(i / 4) * 96;
+      return st;
+    });
+    var boxes = (diagram.rooms || []).filter(function (b) { return inScopeRoom[b.id]; });
+    var minY = boxes.length ? Math.min.apply(null, boxes.map(function (b) { return b.y; })) : 104;
+    var shift = 150 - minY;
+    var nodes = kept.map(function (n) {
+      var c = clone(n);
+      if (c.id !== 'internet') c.y += shift;
+      return c;
+    }).concat(stubList);
+    boxes = boxes.map(function (b) { var c = clone(b); c.y += shift; return c; });
+    var maxY = Math.max.apply(null, nodes.map(function (n) { return n.y; }).concat(boxes.map(function (b) { return b.y + b.h; })).concat([320])) + 60;
+    return { kind: diagram.kind, nodes: nodes, edges: edges, rooms: boxes, width: 820, height: maxY, filter: filter };
+  }
+
   /* Re-scan merge: keep manual positions/names/edges, highlight new, flag missing. */
   function mergeDiagram(existing, fresh) {
     if (!existing || !existing.nodes) return { diagram: fresh, added: fresh.nodes.map(function (n) { return n.id; }), missing: [], conflicts: [] };
@@ -641,7 +975,7 @@ return '';
     (existing.edges || []).forEach(function (e) {
       if (e.manual && !seen[edgeKey(e)]) edges.push(clone(e));
     });
-    return { diagram: { kind: fresh.kind, nodes: nodes, edges: edges }, added: added, missing: missing, conflicts: conflicts };
+    return { diagram: { kind: fresh.kind, nodes: nodes, edges: edges, rooms: fresh.rooms || [], width: fresh.width || 820, height: fresh.height || 600 }, added: added, missing: missing, conflicts: conflicts };
   }
   function autoLayout(diagram) {
     var d = clone(diagram);
@@ -651,6 +985,7 @@ return '';
       n.x = 90 + (idx % 4) * 210;
       n.y = 170 + Math.floor(idx / 4) * 140;
     });
+    d.rooms = diagram.rooms || [];
     return d;
   }
 
@@ -664,7 +999,7 @@ localAnalysis: localAnalysis, SCAN_CATEGORIES: SCAN_CATEGORIES, scanPlan: scanPl
     uncoveredList: uncoveredList, diffScans: diffScans, maskValue: maskValue,
     reportData: reportData, vulnCsvRows: vulnCsvRows, VULN_CATEGORIES: VULN_CATEGORIES,
     findingCategory: findingCategory, categorizedFindings: categorizedFindings, roleTabs: roleTabs, assignmentStatus: assignmentStatus, buildDiagram: buildDiagram, mergeDiagram: mergeDiagram,
-    autoLayout: autoLayout, nodeHealth: nodeHealth, CLOUD_CHECKS: CLOUD_CHECKS, AI_PROVIDERS: AI_PROVIDERS, guessProvider: guessProvider};
+    autoLayout: autoLayout, nodeHealth: nodeHealth, ROOM_TEMPLATES: ROOM_TEMPLATES, ORG_TEMPLATES: ORG_TEMPLATES, applyOrgTemplate: applyOrgTemplate, orgRoleKey: orgRoleKey, CLOUD_ROOM: CLOUD_ROOM, UNASSIGNED_ROOM: UNASSIGNED_ROOM, normalizeRoom: normalizeRoom, effectiveRooms: effectiveRooms, roomById: roomById, assetRoomId: assetRoomId, addRoom: addRoom, renameRoom: renameRoom, deleteRoom: deleteRoom, assignAssets: assignAssets, roomSummary: roomSummary, roomCsvRows: roomCsvRows, parseRoomCSV: parseRoomCSV, applyRoomImport: applyRoomImport, filterDiagram: filterDiagram, CLOUD_CHECKS: CLOUD_CHECKS, AI_PROVIDERS: AI_PROVIDERS, guessProvider: guessProvider};
 if (typeof module!== 'undefined' && module.exports) module.exports = api;
 root.SP = api;
 })(typeof window!== 'undefined'? window: globalThis);

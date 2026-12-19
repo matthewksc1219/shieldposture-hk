@@ -39,13 +39,26 @@ ok("autotest-results" in dom, "autotest block present")
 for line in ["PASS demo score", "PASS demo banner", "PASS top3", "PASS i18n aligned",
              "PASS scan plan", "PASS scan summary", "PASS uncovered", "PASS big scan button",
              "PASS report demo flag", "PASS report mask", "PASS vuln csv rows",
-             "PASS vc categories", "PASS role tabs boss", "PASS assignment overdue", "PASS no ads internal", "PASS no horizontal overflow"]:
+             "PASS vc categories", "PASS role tabs boss", "PASS assignment overdue", "PASS no ads internal",
+             "PASS room summary", "PASS cloud virtual room", "PASS single room external stubs",
+             "PASS floor filter", "PASS org templates 5", "PASS school demo rooms", "PASS org role names", "PASS report org type", "PASS room boxes generated", "PASS report room overview",
+             "PASS no horizontal overflow"]:
     ok(line in dom, "autotest: " + line)
 ok("一次過掃描所有漏洞" in dom, "big scan button text on home")
 
 for name, size in [("mobile", "390,844"), ("tablet", "820,1180"), ("desktop", "1280,900")]:
     out = SHOTS / f"{name}.png"
     r = run_chrome([f"--window-size={size}", f"--screenshot={out}", URL])
+    ok(out.exists() and out.stat().st_size > 5000, f"screenshot {name} ({out.stat().st_size if out.exists() else 0} bytes)")
+
+res2 = run_chrome(["--dump-dom", URL + "&tab=network"])
+dom2 = res2.stdout
+ok("分房間睇圖" in dom2, "room cards on network tab")
+ok("伺服器房" in dom2 and "roomcard" in dom2, "room card names")
+ok("roombox" in dom2, "room boxes in diagram")
+for name, size in [("rooms-desktop", "1280,1100"), ("rooms-mobile", "390,1100")]:
+    out = SHOTS / f"{name}.png"
+    r = run_chrome([f"--window-size={size}", f"--screenshot={out}", URL + "&tab=network"])
     ok(out.exists() and out.stat().st_size > 5000, f"screenshot {name} ({out.stat().st_size if out.exists() else 0} bytes)")
 
 # print layout: render report tab via hash-less param is not available; use print-to-pdf of home as A4 check

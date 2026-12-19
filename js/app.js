@@ -7,9 +7,10 @@
 
   var state = load() || { lang: 'zh-Hant', mode: 'general', consent: false, demo: false,
     assets: [], vulns: [], history: [], cloudDone: {}, patchApproved: {}, agents: [],
-    scanHistory: [], riskMarks: {}, role: 'admin', wizardDone: false, assignments: {}, diagrams: {}, diagramVersions: [], reportKind: 'simple', reportMask: false, reportLang: null, scanSchedule: 'weekly', scanScope: null, scanDepth: 'full',
-    settings: { font: 'normal', contrast: false, motion: false, church: false, focus: false, adsOff: false, adClosed: false } };
-  if (params.get('demo') === '1') { var d = SP.demoData(); state.assets = d.assets; state.vulns = d.vulns; state.demo = true; state.consent = true; state.wizardDone = true; }
+    scanHistory: [], riskMarks: {}, rooms: [], roomBoxSizes: {}, orgType: 'company', role: 'admin', wizardDone: false, assignments: {}, diagrams: {}, diagramVersions: [], reportKind: 'simple', reportMask: false, reportLang: null, scanSchedule: 'weekly', scanScope: null, scanDepth: 'full',
+    settings: { font: 'normal', contrast: false, motion: false, focus: false } };
+  if (params.get('demo') === '1') { var d = SP.demoData(state.orgType); state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || []; state.diagrams = {}; state.demo = true; state.consent = true; state.wizardDone = true; }
+  state.rooms = state.rooms || []; state.roomBoxSizes = state.roomBoxSizes || {}; state.orgType = state.orgType || 'company';
   var tab = params.get('tab') || 'home', vulnFilter = 'all', aiResult = '';
   var scan = null; /* {steps, idx, paused, cancelled, timer, summary} */
 
@@ -44,7 +45,7 @@
   function assetById(id) { return state.assets.filter(function (a) { return a.id === id; })[0]; }
 
 
-  var wizRole = null, wizHow = 'collector';
+  var wizRole = null, wizHow = 'collector', wizOrg = 'company';
   function renderWizard() {
     var el = document.getElementById('wizardModal');
     if (!el) {
@@ -57,10 +58,15 @@
     el.hidden = !show;
     if (!show) return;
     el.innerHTML = '<div class="modal-card"><h2>' + esc(t('wiz_title')) + '</h2>' +
+      '<h3>' + esc(t('org_title')) + '</h3><p class="muted">' + esc(t('org_pick')) + '</p>' +
+      ['company', 'school', 'carehome', 'ngo', 'church'].map(function (o) {
+        return '<button class="btn wiz-card' + (wizOrg === o ? ' primary' : '') + '" data-wiz-org="' + o +
+          '" type="button"><strong>' + esc(t('org_' + o)) + '</strong><br>' + esc(t(SP.ORG_TEMPLATES[o].privacyKey)) + '</button>';
+      }).join('') +
       '<h3>' + esc(t('wiz_step_role')) + '</h3>' +
       ['admin', 'staff', 'boss'].map(function (r) {
         return '<button class="btn wiz-card' + (wizRole === r ? ' primary' : '') + '" data-wiz-role="' + r +
-          '" type="button"><strong>' + esc(t('wiz_role_' + r)) + '</strong><br>' + esc(t('wiz_role_' + r + '_desc')) + '</button>';
+          '" type="button"><strong>' + esc(t(SP.orgRoleKey(wizOrg, r))) + '</strong><br>' + esc(t('wiz_role_' + r + '_desc')) + '</button>';
       }).join('') +
       '<h3>' + esc(t('wiz_step_devices')) + '</h3>' +
       ['windows', 'linux', 'macos', 'network', 'cloud', 'web'].map(function (k) {
@@ -75,6 +81,9 @@
       '<p class="muted">' + esc(t('wiz_privacy')) + '</p>' +
       '<button class="btn primary big" id="wizFinish" type="button"' + (wizRole ? '' : ' disabled') + '>' +
       esc(t('wiz_finish')) + '</button></div>';
+    Array.prototype.forEach.call(el.querySelectorAll('[data-wiz-org]'), function (b) {
+      b.addEventListener('click', function () { wizOrg = b.getAttribute('data-wiz-org'); renderWizard(); });
+    });
     Array.prototype.forEach.call(el.querySelectorAll('[data-wiz-role]'), function (b) {
       b.addEventListener('click', function () { wizRole = b.getAttribute('data-wiz-role'); renderWizard(); });
     });
@@ -85,8 +94,13 @@
     if (fin) fin.addEventListener('click', function () {
       state.role = wizRole || 'admin';
       state.wizardDone = true;
+      state.orgType = wizOrg;
+      SP.applyOrgTemplate(state, wizOrg, SP.ORG_TEMPLATES[wizOrg].rooms.map(function (r) {
+        return r.nameKey ? t(r.nameKey) : r.name;
+      }));
       if (wizHow === 'demo' && !state.assets.length) {
-        var d = SP.demoData(); state.assets = d.assets; state.vulns = d.vulns; state.demo = true;
+        var d = SP.demoData(wizOrg); state.assets = d.assets; state.vulns = d.vulns;
+        state.rooms = d.rooms || state.rooms; state.diagrams = {}; state.demo = true;
       }
       save(); render(); startScan();
     });
@@ -115,9 +129,6 @@
     $('demoBanner').textContent = t('demo_banner');
     var s = state.settings;
     document.body.className = 'font-' + s.font + (s.contrast ? ' contrast' : '') + (s.motion ? ' reduce-motion' : '');
-    var showAd = false; /* company-internal tool: no ads, not even demo slots */
-    $('adSlot').hidden = !showAd;
-    $('adTitle').textContent = t('ad_demo'); $('adNote').textContent = t('ad_note');
     renderWizard();
     /* consent */
     $('consentModal').hidden = !!state.consent;
@@ -198,15 +209,16 @@
     if (!state.assets.length) return '<p>' + esc(t('empty_assets')) + '</p>';
     var rows = state.assets.map(function (a) {
       var sc = Math.round(SP.assetScore(a, state.vulns));
-      return '<tr><td>' + esc(a.name) + (a.demo ? ' <span class="tag demo">' + esc(t('demo_tag')) + '</span>' : '') + '</td>' +
+      var rm = SP.roomById(state, SP.assetRoomId(state, a));
+      return '<tr><td><input type="checkbox" data-asset-sel="' + esc(a.id) + '" aria-label="' + esc(t('room_select_assets')) + '"></td><td>' + esc(a.name) + (a.demo ? ' <span class="tag demo">' + esc(t('demo_tag')) + '</span>' : '') + '</td>' +
         '<td>' + esc(t('type_' + a.type)) + '</td><td>' + esc(a.os) + ' ' + esc(a.version) + '</td>' +
         (showHost ? '<td>' + esc(a.host) + '</td>' : '') +
-        '<td>' + sc + '</td><td>' + esc(a.lastSeen) + '</td>' +
+        '<td>' + sc + '</td><td>' + esc(rm ? ((rm.site ? rm.site + ' · ' : '') + (rm.floor ? rm.floor + ' · ' : '') + rm.name) : t('room_unassigned')) + '</td><td>' + esc(a.lastSeen) + '</td>' +
         '<td><button class="btn" data-del="' + esc(a.id) + '" type="button">' + esc(t('btn_delete')) + '</button></td></tr>';
     }).join('');
-    return '<div class="tablewrap"><table><thead><tr><th>' + esc(t('col_name')) + '</th><th>' + esc(t('col_type')) +
+    return '<div class="tablewrap"><table><thead><tr><th>' + esc(t('room_select_assets')) + '</th><th>' + esc(t('col_name')) + '</th><th>' + esc(t('col_type')) +
       '</th><th>' + esc(t('col_os')) + '</th>' + (showHost ? '<th>' + esc(t('col_host')) + '</th>' : '') +
-      '<th>' + esc(t('col_score')) + '</th><th>' + esc(t('col_last')) + '</th><th>' + esc(t('col_actions')) +
+      '<th>' + esc(t('col_score')) + '</th><th>' + esc(t('room_col')) + '</th><th>' + esc(t('col_last')) + '</th><th>' + esc(t('col_actions')) +
       '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
@@ -340,10 +352,22 @@
     render();
   }
 
+  function roomOptions(selected) {
+    return '<option value="">' + esc(t('room_unassigned')) + '</option>' +
+      SP.effectiveRooms(state).filter(function (r) { return r.id !== SP.UNASSIGNED_ROOM.id; }).map(function (r) {
+        return '<option value="' + esc(r.id) + '"' + (selected === r.id ? ' selected' : '') + '>' +
+          esc((r.site ? r.site + ' · ' : '') + (r.floor ? r.floor + ' · ' : '') + r.name) + '</option>';
+      }).join('');
+  }
   function viewAssets() {
+    var unassigned = state.assets.filter(function (a) { return !SP.assetRoomId(state, a); }).length;
     return '<div class="card"><h2>' + esc(t('tab_assets')) + '</h2>' +
+      (unassigned ? '<p class="banner">' + esc(t('room_unassigned')) + '：' + unassigned + ' — ' + esc(t('room_unassigned_hint')) + '</p>' : '') +
       '<button class="btn primary" id="addBtn" type="button">' + esc(t('btn_add_asset')) + '</button>' +
       '<button class="btn" id="importBtn" type="button">' + esc(t('btn_import')) + '</button>' +
+      '<div class="field"><label>' + esc(t('room_assign_selected')) + '</label>' +
+      '<select id="bulkRoomSel">' + roomOptions('') + '</select></div>' +
+      '<button class="btn primary" id="bulkAssignBtn" type="button">' + esc(t('room_assign')) + '</button>' +
       assetTable(state.mode === 'advanced') + '</div>';
   }
 
@@ -440,12 +464,16 @@
 
 
   var diagKind = 'network', diagSel = null, diagZoom = 1, diagEdgeFrom = null;
+  var diagFilter = { mode: 'all', roomId: '', floor: '', site: '' };
   var diagUndo = [], diagRedo = [];
   function getDiagram() {
     state.diagrams = state.diagrams || {};
-    if (!state.diagrams[diagKind]) state.diagrams[diagKind] = SP.buildDiagram(state, diagKind);
+    var fresh = SP.buildDiagram(state, diagKind);
+    if (!state.diagrams[diagKind]) state.diagrams[diagKind] = fresh;
+    else state.diagrams[diagKind] = SP.mergeDiagram(state.diagrams[diagKind], fresh).diagram;
     return state.diagrams[diagKind];
   }
+  function filteredDiagram() { return SP.filterDiagram(getDiagram(), state, diagFilter); }
   function pushUndo(label) {
     diagUndo.push(JSON.stringify(getDiagram()));
     if (diagUndo.length > 30) diagUndo.shift();
@@ -458,17 +486,42 @@
     macos: '🍎', phone: '📱', printer: '🖨', nas: '🗄', cloud: '☁', firewall: '🧱', web: '🌐',
     network: '📡', auth: '🔐', backup: '💾', unknown: '❓' };
   function diagramSvg(mask) {
-    var d = getDiagram();
+    var d = filteredDiagram();
     var byId = {};
     d.nodes.forEach(function (n) { byId[n.id] = n; });
-    var maxY = Math.max.apply(null, d.nodes.map(function (n) { return n.y; }).concat([300])) + 90;
+    var width = d.width || 820;
+    var maxY = Math.max(d.height || 0,
+      Math.max.apply(null, d.nodes.map(function (n) { return n.y; }).concat([300])) + 90);
+    var boxes = (d.rooms || []).map(function (b) {
+      var extra = (state.roomBoxSizes || {})[b.id] || {};
+      var w = Math.min(width - 20, b.w + (extra.dw || 0));
+      var h = b.h + (extra.dh || 0);
+      var dot = b.health === 'red' ? '#b42318' : b.health === 'yellow' ? '#b45309' : '#067647';
+      var title = (b.site ? b.site + ' · ' : '') + (b.floor ? b.floor + ' · ' : '') + b.name;
+      if (mask) title = SP.maskValue(b.name);
+      return '<g class="roombox" data-roombox="' + esc(b.id) + '">' +
+        '<rect x="' + b.x + '" y="' + b.y + '" width="' + w + '" height="' + h + '" rx="18" ' +
+        'fill="#ffffff" fill-opacity="0.55" stroke="#0e7c86" stroke-width="2.5" stroke-dasharray="2 0"/>' +
+        '<circle cx="' + (b.x + 24) + '" cy="' + (b.y + 24) + '" r="9" fill="' + dot + '"/>' +
+        '<text x="' + (b.x + 42) + '" y="' + (b.y + 30) + '" font-size="17" font-weight="700" fill="#12262e">' +
+        esc(title) + ' · ' + b.assetCount + ' ' + esc(t('room_devices')) +
+        (b.score === null || b.score === undefined ? '' : ' · ' + esc(t('room_score')) + ' ' + b.score) + '</text>' +
+        (state.mode === 'advanced'
+          ? '<circle class="room-resize" data-room-resize="' + esc(b.id) + '" cx="' + (b.x + w) + '" cy="' + (b.y + h) +
+            '" r="13" fill="#0e7c86" stroke="#ffffff" stroke-width="3" tabindex="0" role="button" aria-label="' + esc(t('room_drag_hint')) + '"/>'
+          : '') + '</g>';
+    }).join('');
     var edges = d.edges.map(function (e) {
       var a = byId[e.from], b = byId[e.to];
       if (!a || !b) return '';
+      var mid = '<text x="' + ((a.x + b.x) / 2) + '" y="' + ((a.y + b.y) / 2 - 4) +
+        '" font-size="11" fill="#b45309" text-anchor="middle">';
+      var note = e.external
+        ? mid + esc(t('room_external_to')) + '：' + esc(mask ? SP.maskValue(b.externalRoom || b.label) : (b.externalRoom || b.label)) + '</text>'
+        : (e.inferred ? mid + esc(t('diag_inferred')) + '</text>' : '');
       return '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y +
-        '" stroke="#7aa5b1" stroke-width="2"' + (e.inferred ? ' stroke-dasharray="7 6"' : '') + '/>' +
-        (e.inferred ? '<text x="' + ((a.x + b.x) / 2) + '" y="' + ((a.y + b.y) / 2 - 4) +
-          '" font-size="11" fill="#b45309" text-anchor="middle">' + esc(t('diag_inferred')) + '</text>' : '');
+        '" stroke="' + (e.external ? '#b45309' : '#7aa5b1') + '" stroke-width="2"' +
+        (e.inferred || e.external ? ' stroke-dasharray="7 6"' : '') + '/>' + note;
     }).join('');
     var nodes = d.nodes.map(function (n) {
       var label = mask ? SP.maskValue(n.label) : n.label;
@@ -476,27 +529,74 @@
       return '<g class="dnode" data-node="' + esc(n.id) + '" transform="translate(' + n.x + ',' + n.y +
         ')" tabindex="0" role="button" aria-label="' + esc(label) + '">' +
         '<rect x="-78" y="-34" width="156" height="68" rx="14" fill="' +
-        (diagSel === n.id ? '#d9eef2' : '#ffffff') + '" stroke="' + (n.missing ? '#b42318' : '#0e7c86') +
-        '" stroke-width="' + (diagSel === n.id ? 3.5 : 2) + '"' + (n.missing ? ' stroke-dasharray="6 4"' : '') + '/>' +
+        (diagSel === n.id ? '#d9eef2' : (n.external ? '#fff4e0' : '#ffffff')) + '" stroke="' +
+        (n.missing ? '#b42318' : n.external ? '#b45309' : '#0e7c86') +
+        '" stroke-width="' + (diagSel === n.id ? 3.5 : 2) + '"' +
+        (n.missing || n.external ? ' stroke-dasharray="6 4"' : '') + '/>' +
         '<text y="-6" font-size="22" text-anchor="middle">' + (NODE_ICON[n.type] || '💻') + '</text>' +
         '<circle cx="62" cy="-20" r="8" fill="' + dot + '"/>' +
         '<text y="18" font-size="12.5" text-anchor="middle" fill="#12262e">' +
         esc(label.length > 22 ? label.slice(0, 22) + '…' : label) + '</text>' +
+        (n.external ? '<text y="46" font-size="11" fill="#b45309" text-anchor="middle">' +
+          esc(t('room_external_to')) + '：' + esc(mask ? SP.maskValue(n.externalRoom || n.label) : (n.externalRoom || n.label)) + '</text>' : '') +
         (n.isNew ? '<text y="46" font-size="11" fill="#067647" text-anchor="middle">' + esc(t('diag_new')) + '</text>' : '') +
         (n.missing ? '<text y="46" font-size="11" fill="#b42318" text-anchor="middle">' + esc(t('diag_missing')) + '</text>' : '') +
         '</g>';
     }).join('');
-    return '<svg id="diagSvg" viewBox="0 0 820 ' + maxY + '" width="' + Math.round(820 * diagZoom) +
+    return '<svg id="diagSvg" viewBox="0 0 ' + width + ' ' + maxY + '" width="' + Math.round(width * diagZoom) +
       '" role="img" aria-label="' + esc(t('diag_title')) + '" style="max-width:none;background:#f4f7f8;border-radius:14px">' +
-      edges + nodes + '</svg>';
+      boxes + edges + nodes + '</svg>';
   }
   function viewNetwork() {
     var d = getDiagram();
     var sel = d.nodes.filter(function (n) { return n.id === diagSel; })[0];
     var selAsset = sel && sel.assetId ? assetById(sel.assetId) : null;
     var adv = state.mode === 'advanced';
-    var html = '<div class="card"><h2>' + esc(t('diag_title')) + '</h2><p class="muted">' + esc(t('diag_desc')) + '</p>' +
-      '<p class="muted">' + esc(t('diag_edit_hint')) + '</p>' +
+    var summaries = SP.roomSummary(state);
+    var floors = [];
+    summaries.forEach(function (r) {
+      var key = (r.room.site || '') + '|' + (r.room.floor || '');
+      if ((r.room.floor || r.room.site) && floors.indexOf(key) < 0) floors.push(key);
+    });
+    var html = '<div class="card"><h2>' + esc(t('room_title')) + ' · ' + esc(t('org_' + state.orgType)) + '</h2><p class="muted">' + esc(t('room_desc')) + '</p>' +
+      '<p class="muted">' + esc(t(SP.ORG_TEMPLATES[state.orgType].privacyKey)) + '</p>' +
+      '<div class="roomgrid">' +
+      '<button class="btn roomcard' + (diagFilter.mode === 'all' ? ' primary' : '') + '" data-room-filter="all" type="button">' +
+      '<strong>' + esc(t('room_all')) + '</strong><br>' + state.assets.length + ' ' + esc(t('room_devices')) + '</button>' +
+      summaries.map(function (r) {
+        var light = r.health === 'red' ? '🔴' : r.health === 'yellow' ? '🟡' : '🟢';
+        var where = (r.room.site ? r.room.site + ' · ' : '') + (r.room.floor ? r.room.floor + ' · ' : '');
+        return '<button class="btn roomcard' + (diagFilter.mode === 'room' && diagFilter.roomId === r.room.id ? ' primary' : '') +
+          '" data-room-filter="' + esc(r.room.id) + '" type="button"><strong>' + light + ' ' + esc(where + r.room.name) + '</strong><br>' +
+          r.assetCount + ' ' + esc(t('room_devices')) + ' · ' + esc(t('room_score')) + ' ' +
+          (r.score === null ? '—' : r.score) + '<br>' + esc(t('room_critical')) + '：' + r.counts.critical +
+          (r.worstAsset ? '<br>' + esc(t('room_worst')) + '：' + esc(r.worstAsset.name) + ' (' + r.worstAsset.score + ')' : '') +
+          (r.room.owner ? '<br>' + esc(t('room_report_owner')) + '：' + esc(r.room.owner) : '') + '</button>';
+      }).join('') + '</div>' +
+      '<div class="field"><label>' + esc(t('room_view_floor')) + '</label><select id="floorFilterSel">' +
+      '<option value="">' + esc(t('room_floor_all')) + '</option>' +
+      floors.map(function (key) {
+        var parts = key.split('|');
+        var label = (parts[0] ? parts[0] + ' · ' : '') + (parts[1] || '');
+        return '<option value="' + esc(key) + '"' +
+          (diagFilter.mode === 'floor' && diagFilter.site === parts[0] && diagFilter.floor === parts[1] ? ' selected' : '') +
+          '>' + esc(label) + '</option>';
+      }).join('') + '</select></div>' +
+      '<h3>' + esc(t('room_add')) + '</h3><div class="roomgrid">' +
+      SP.ROOM_TEMPLATES.filter(function (k) { return k !== 'cloud'; }).map(function (k) {
+        return '<button class="btn" data-room-template="' + k + '" type="button">＋ ' + esc(t('room_tpl_' + k)) + '</button>';
+      }).join('') + '</div>' +
+      summaries.filter(function (r) { return !r.room.virtual; }).map(function (r) {
+        return '<p><strong>' + esc(r.room.name) + '</strong> ' +
+          '<button class="btn" data-room-rename="' + esc(r.room.id) + '" type="button">' + esc(t('room_rename')) + '</button>' +
+          '<button class="btn" data-room-delete="' + esc(r.room.id) + '" type="button">' + esc(t('room_delete')) + '</button></p>';
+      }).join('') +
+      '<p class="muted">' + esc(t('room_delete_hint')) + ' ' + esc(t('room_csv_hint')) + '</p>' +
+      '<button class="btn" id="roomCsvExport" type="button">' + esc(t('room_export_csv')) + '</button>' +
+      '<button class="btn" id="roomCsvImportBtn" type="button">' + esc(t('room_import_csv')) + '</button>' +
+      '<input type="file" id="roomFileInput" accept=".csv,text/csv" hidden></div>';
+    html += '<div class="card"><h2>' + esc(t('diag_title')) + '</h2><p class="muted">' + esc(t('diag_desc')) + '</p>' +
+      '<p class="muted">' + esc(t('diag_edit_hint')) + ' ' + esc(t('room_drag_hint')) + '</p>' +
       '<button class="btn' + (diagKind === 'network' ? ' primary' : '') + '" data-diag-kind="network" type="button">' + esc(t('diag_network')) + '</button>' +
       '<button class="btn' + (diagKind === 'arch' ? ' primary' : '') + '" data-diag-kind="arch" type="button">' + esc(t('diag_arch')) + '</button>' +
       '<button class="btn" id="diagZoomIn" type="button">' + esc(t('diag_zoom_in')) + '</button>' +
@@ -504,7 +604,9 @@
       '<div style="overflow:auto">' + diagramSvg(false) + '</div>';
     if (sel) {
       html += '<div class="action"><h3>' + esc(sel.label) + '</h3>' +
-        (sel.group ? '<p>' + esc(t('assign_dept')) + '：' + esc(sel.group) + '</p>' : '') +
+        (sel.group ? '<p>' + esc(t('room_col')) + '：' + esc(sel.group) + '</p>' : '') +
+        (selAsset ? '<div class="field"><label>' + esc(t('room_assign')) + '</label>' +
+          '<select id="selRoomSel">' + roomOptions(SP.assetRoomId(state, selAsset)) + '</select></div>' : '') +
         (sel.note ? '<p>' + esc(sel.note) + '</p>' : '');
       if (selAsset) {
         var fs = SP.assetFindings(selAsset);
@@ -530,7 +632,7 @@
     html += '<label class="check"><input type="checkbox" id="diagMask"> <span>' + esc(t('diag_mask')) + '</span></label>' +
       '<button class="btn" id="diagSvgBtn" type="button">' + esc(t('diag_export_svg')) + '</button>' +
       '<button class="btn" id="diagPngBtn" type="button">' + esc(t('diag_export_png')) + '</button>' +
-      '<button class="btn" id="repPrintBtn2" type="button">' + esc(t('rep_print')) + '</button>';
+      '<button class="btn" id="diagPdfBtn" type="button">' + esc(t('diag_export_pdf')) + '</button>';
     if (state.diagramVersions && state.diagramVersions.length) {
       html += '<h3>' + esc(t('diag_versions')) + '</h3><ul>' +
         state.diagramVersions.slice(-8).reverse().map(function (v) {
@@ -599,6 +701,20 @@
       '<h2>' + esc(lt('score_label')) + '：' + (d.score === null ? '—' : d.score) + '</h2>' +
       '<p>' + esc(lt('scan_counts').replace('{c}', d.counts.critical).replace('{h}', d.counts.high)
         .replace('{m}', d.counts.medium).replace('{l}', d.counts.low)) + '</p>';
+    var approvedTotal = 0, openTotal = 0, effortTotal = 0;
+    SP.patchPlan(state).forEach(function (b) {
+      b.items.forEach(function (f, i) {
+        effortTotal += f.effortMins || 0;
+        if (state.patchApproved && state.patchApproved[b.id + ':' + f.code + ':' + f.assetId + ':' + i]) approvedTotal++;
+        else openTotal++;
+      });
+    });
+    html += '<h2>' + esc(lt('org_report_title')) + '（' + esc(lt('org_' + (d.orgType || 'company'))) + '）</h2><ul>' +
+      '<li>' + esc(lt('rep_org_risk')) + '：' + esc(lt('scan_counts').replace('{c}', d.counts.critical).replace('{h}', d.counts.high).replace('{m}', d.counts.medium).replace('{l}', d.counts.low)) + '</li>' +
+      '<li>' + esc(lt('rep_org_fixed')) + '：' + approvedTotal + '</li>' +
+      '<li>' + esc(lt('rep_org_pending')) + '：' + openTotal + '</li>' +
+      '<li>' + esc(lt('rep_org_resources')) + '：' + effortTotal + ' ' + esc(lt('minutes')) + '</li></ul>' +
+      '<p class="muted">' + esc(lt('rep_org_disclaimer')) + ' ' + esc(lt('no_ads_note')) + '</p>';
     html += '<h2>' + esc(lt('scan_top')) + '</h2>' + d.top.map(function (f, i) {
       return '<div class="action ' + f.severity + '"><h3>' + (i + 1) + '. ' +
         esc(f.code === 'vuln' ? f.title : lt('f_' + f.code) || f.code) + ' [' + esc(lt('sev_' + f.severity)) + ']</h3>' +
@@ -607,6 +723,13 @@
         '<p>' + esc(lt('risk_time')) + '：' + f.effortMins + ' ' + esc(lt('minutes')) + ' · ' +
         esc(lt(f.reboot ? 'scan_reboot_yes' : 'scan_reboot_no')) + '</p></div>';
     }).join('');
+    html += '<h2>' + esc(lt('room_report')) + '</h2><ul>' + (d.rooms || []).map(function (r) {
+      return '<li><strong>' + esc((r.site ? r.site + ' · ' : '') + (r.floor ? r.floor + ' · ' : '') + r.name) + '</strong> — ' +
+        r.assetCount + ' ' + esc(lt('room_devices')) + ' · ' + esc(lt('room_score')) + ' ' +
+        (r.score === null ? '—' : r.score) + ' · ' + esc(lt('room_critical')) + '：' + r.critical +
+        (r.worstAsset ? ' · ' + esc(lt('room_worst')) + '：' + esc(r.worstAsset) + ' (' + r.worstScore + ')' : '') +
+        (r.owner ? ' · ' + esc(lt('room_report_owner')) + '：' + esc(r.owner) : '') + '</li>';
+    }).join('') + '</ul>';
     if (kind === 'simple') html += '<p>' + esc(lt('rep_cost_hint')) + '</p>';
     if (kind === 'pro') {
       html += '<h2>' + esc(lt('rep_assets_list')) + '</h2><ul>' + d.assets.map(function (a) {
@@ -699,10 +822,10 @@
       '<div class="field"><label>' + esc(t('set_role')) + '</label><select id="roleSel">' +
       ['admin', 'staff', 'boss'].map(function (r) {
         return '<option value="' + r + '"' + (state.role === r ? ' selected' : '') + '>' +
-          esc(t('wiz_role_' + r)) + '</option>';
+          esc(t(SP.orgRoleKey(state.orgType, r))) + '</option>';
       }).join('') + '</select></div><p class="muted">' + esc(t('internal_note')) + '</p>' +
-      chk('contrast', 'set_contrast') + chk('motion', 'set_motion') + chk('church', 'set_church') +
-      chk('focus', 'set_focus') + chk('adsOff', 'set_ads_off') + '</div>';
+      chk('contrast', 'set_contrast') + chk('motion', 'set_motion') + chk('focus', 'set_focus') +
+      '<p class="muted">' + esc(t('no_ads_note')) + '</p></div>';
   }
 
   function viewHelp() {
@@ -719,7 +842,7 @@
       [1, 2, 3, 4, 5].map(function (i) { return '<li>' + esc(t('help_' + i)) + '</li>'; }).join('') + '</ul>' +
       '<h3>' + esc(t('help_sources')) + '</h3><ul>' + sources.map(function (s) {
         return '<li><a href="' + s[1] + '" target="_blank" rel="noopener noreferrer">' + esc(s[0]) + '</a></li>';
-      }).join('') + '</ul><p>' + esc(t('help_collectors')) + '</p></div>';
+      }).join('') + '</ul><p>' + esc(t(SP.ORG_TEMPLATES[state.orgType].privacyKey)) + '</p><p>' + esc(t('org_free_note')) + '</p><p>' + esc(t('help_collectors')) + '</p></div>';
   }
 
   var VIEWS = { home: viewHome, scan: viewScan, assets: viewAssets, vulns: viewVulns, patch: viewPatch, network: viewNetwork,
@@ -808,6 +931,15 @@
     });
     var roleSel = $('roleSel');
     if (roleSel) roleSel.addEventListener('change', function () { state.role = roleSel.value; render(); });
+    var orgSel = $('orgSel');
+    if (orgSel) orgSel.addEventListener('change', function () { state.orgType = orgSel.value; render(); });
+    var orgApply = $('orgApplyBtn');
+    if (orgApply) orgApply.addEventListener('click', function () {
+      SP.applyOrgTemplate(state, state.orgType, SP.ORG_TEMPLATES[state.orgType].rooms.map(function (r) {
+        return r.nameKey ? t(r.nameKey) : r.name;
+      }));
+      state.diagrams = {}; msg(t('org_applied')); render();
+    });
 
     Array.prototype.forEach.call(document.querySelectorAll('[data-diag-kind]'), function (b) {
       b.addEventListener('click', function () { diagKind = b.getAttribute('data-diag-kind'); diagSel = null; render(); });
@@ -831,7 +963,7 @@
           var node = getDiagram().nodes.filter(function (n) { return n.id === g.getAttribute('data-node'); })[0];
           if (!node) return;
           var rect = svg.getBoundingClientRect();
-          var scaleX = 820 / rect.width;
+          var scaleX = (getDiagram().width || 820) / rect.width;
           var startX = ev.clientX, startY = ev.clientY, ox = node.x, oy = node.y, moved = false;
           function mv(e) {
             node.x = Math.round(ox + (e.clientX - startX) * scaleX);
@@ -842,7 +974,20 @@
           function up() {
             document.removeEventListener('pointermove', mv);
             document.removeEventListener('pointerup', up);
-            if (moved) { pushUndo('move-node'); save(); render(); }
+            if (moved) {
+              pushUndo('move-node');
+              if (node.assetId) {
+                var boxes = filteredDiagram().rooms || [];
+                var hit = boxes.filter(function (b) {
+                  return node.x >= b.x && node.x <= b.x + b.w && node.y >= b.y && node.y <= b.y + b.h;
+                })[0];
+                if (hit && diagFilter.mode === 'all') {
+                  SP.assignAssets(state, [node.assetId], hit.id === SP.UNASSIGNED_ROOM.id ? '' : hit.id);
+                  msg(t('room_assign_done'));
+                }
+              }
+              save(); render();
+            }
           }
           document.addEventListener('pointermove', mv);
           document.addEventListener('pointerup', up);
@@ -924,9 +1069,127 @@
       };
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
     });
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-room-filter]'), function (b) {
+      b.addEventListener('click', function () {
+        var v = b.getAttribute('data-room-filter');
+        diagFilter = v === 'all' ? { mode: 'all', roomId: '', floor: '', site: '' }
+          : { mode: 'room', roomId: v, floor: '', site: '' };
+        diagSel = null; render();
+      });
+    });
+    var floorSel = $('floorFilterSel');
+    if (floorSel) floorSel.addEventListener('change', function () {
+      if (!floorSel.value) diagFilter = { mode: 'all', roomId: '', floor: '', site: '' };
+      else { var parts = floorSel.value.split('|');
+        diagFilter = { mode: 'floor', roomId: '', site: parts[0], floor: parts[1] }; }
+      diagSel = null; render();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-room-template]'), function (b) {
+      b.addEventListener('click', function () {
+        var tpl = b.getAttribute('data-room-template');
+        var name = window.prompt(t('room_name_prompt'), t('room_tpl_' + tpl));
+        if (!name) return;
+        var floor = window.prompt(t('room_floor_prompt'), '1樓') || '';
+        var site = window.prompt(t('room_site_prompt'), '') || '';
+        var owner = window.prompt(t('room_owner_prompt'), '') || '';
+        SP.addRoom(state, { name: name, floor: floor, site: site, owner: owner, template: tpl });
+        state.diagrams = {}; render();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-room-rename]'), function (b) {
+      b.addEventListener('click', function () {
+        var room = SP.roomById(state, b.getAttribute('data-room-rename'));
+        if (!room) return;
+        var name = window.prompt(t('room_name_prompt'), room.name); if (!name) return;
+        var floor = window.prompt(t('room_floor_prompt'), room.floor || '');
+        var site = window.prompt(t('room_site_prompt'), room.site || '');
+        var owner = window.prompt(t('room_owner_prompt'), room.owner || '');
+        SP.renameRoom(state, room.id, { name: name, floor: floor || ' ', site: site || ' ', owner: owner || ' ' });
+        var stored = state.rooms.filter(function (r) { return r.id === room.id; })[0];
+        if (stored) { stored.floor = (floor || '').trim(); stored.site = (site || '').trim(); stored.owner = (owner || '').trim(); }
+        state.diagrams = {}; render();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-room-delete]'), function (b) {
+      b.addEventListener('click', function () {
+        if (!window.confirm(t('room_delete_hint'))) return;
+        SP.deleteRoom(state, b.getAttribute('data-room-delete'));
+        if (diagFilter.roomId === b.getAttribute('data-room-delete')) diagFilter = { mode: 'all', roomId: '', floor: '', site: '' };
+        state.diagrams = {}; render();
+      });
+    });
+    var bulkBtn = $('bulkAssignBtn');
+    if (bulkBtn) bulkBtn.addEventListener('click', function () {
+      var ids = Array.prototype.map.call(document.querySelectorAll('[data-asset-sel]:checked'),
+        function (c) { return c.getAttribute('data-asset-sel'); });
+      if (!ids.length) { msg(t('room_none_selected')); return; }
+      SP.assignAssets(state, ids, $('bulkRoomSel').value);
+      state.diagrams = {}; msg(t('room_assign_done')); render();
+    });
+    var selRoom = $('selRoomSel');
+    if (selRoom) selRoom.addEventListener('change', function () {
+      var node = getDiagram().nodes.filter(function (n) { return n.id === diagSel; })[0];
+      if (node && node.assetId) {
+        SP.assignAssets(state, [node.assetId], selRoom.value);
+        node.manual = false; state.diagrams = {}; msg(t('room_assign_done')); render();
+      }
+    });
+    var roomCsvBtn = $('roomCsvExport');
+    if (roomCsvBtn) roomCsvBtn.addEventListener('click', function () {
+      var rows = SP.stripSecrets(SP.roomCsvRows(state));
+      download('shieldposture-rooms.csv', rows.map(function (r) {
+        return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
+      }).join('\n'), 'text/csv');
+    });
+    var roomImportBtn = $('roomCsvImportBtn');
+    if (roomImportBtn) roomImportBtn.addEventListener('click', function () { $('roomFileInput').click(); });
+    var roomFile = $('roomFileInput');
+    if (roomFile) roomFile.addEventListener('change', function () {
+      var file = roomFile.files[0]; if (!file) return;
+      file.text().then(function (text) {
+        try {
+          var n = SP.applyRoomImport(state, SP.parseRoomCSV(text));
+          state.diagrams = {}; msg(t('ok_import') + ' ' + n); render();
+        } catch (e) { msg(t('err_import')); }
+      });
+    });
+    var diagPdf = $('diagPdfBtn');
+    if (diagPdf) diagPdf.addEventListener('click', function () {
+      var mask = $('diagMask') && $('diagMask').checked;
+      var area = document.getElementById('printArea');
+      if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
+      area.innerHTML = '<h1>' + esc(t('diag_title')) + '</h1>' + diagramSvg(mask);
+      document.body.classList.add('printing');
+      window.print();
+      setTimeout(function () { document.body.classList.remove('printing'); }, 500);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.room-resize'), function (c) {
+      c.addEventListener('pointerdown', function (ev) {
+        ev.stopPropagation();
+        var roomId = c.getAttribute('data-room-resize');
+        var svg = $('diagSvg'); if (!svg) return;
+        var scaleX = (getDiagram().width || 820) / svg.getBoundingClientRect().width;
+        var startX = ev.clientX, startY = ev.clientY;
+        var cur = (state.roomBoxSizes[roomId] || { dw: 0, dh: 0 });
+        var odw = cur.dw || 0, odh = cur.dh || 0;
+        function mv(e) {
+          state.roomBoxSizes[roomId] = {
+            dw: Math.max(-260, Math.min(0, Math.round(odw + (e.clientX - startX) * scaleX))),
+            dh: Math.max(0, Math.round(odh + (e.clientY - startY) * scaleX)) };
+        }
+        function up() {
+          document.removeEventListener('pointermove', mv);
+          document.removeEventListener('pointerup', up);
+          save(); render();
+        }
+        document.addEventListener('pointermove', mv);
+        document.addEventListener('pointerup', up);
+      });
+    });
     var demoBtn = $('demoBtn');
     if (demoBtn) demoBtn.addEventListener('click', function () {
-      var d = SP.demoData(); state.assets = d.assets; state.vulns = d.vulns; state.demo = true;
+      var d = SP.demoData(state.orgType); state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || []; state.diagrams = {}; state.demo = true;
       recordHistory(); render();
     });
     var importBtn = $('importBtn');
@@ -1061,6 +1324,7 @@
       '<div class="grid2">' + ynField('firewall', 'chk_firewall') + ynField('antivirus', 'chk_antivirus') +
       ynField('encryption', 'chk_encryption') + ynField('backup', 'chk_backup') + ynField('mfa', 'chk_mfa') +
       ynField('eol', 'chk_eol') + '</div>' +
+      '<div class="field"><label>' + esc(t('room_pick')) + '</label><select name="roomId">' + roomOptions('') + '</select></div>' +
       '<div class="field"><label>' + esc(t('chk_ports')) + '</label><input type="text" name="ports" placeholder="22, 443"></div>' +
       '<button class="btn primary" type="submit">' + esc(t('btn_save')) + '</button>' +
       '<button class="btn" type="button" id="assetCancel">' + esc(t('btn_cancel')) + '</button>';
@@ -1073,13 +1337,13 @@
     var fd = new FormData(ev.target);
     function yn(name) { var v = fd.get(name); return v === 'yes' ? true : (v === 'no' ? false : null); }
     var a = SP.normalizeAsset({
-      name: fd.get('name'), type: fd.get('type'), os: fd.get('os'), version: fd.get('version'), host: fd.get('host'),
+      name: fd.get('name'), type: fd.get('type'), os: fd.get('os'), version: fd.get('version'), host: fd.get('host'), roomId: fd.get('roomId') || '',
       lastSeen: new Date().toISOString().slice(0, 10),
       checks: { updates: fd.get('updates') || null, firewall: yn('firewall'), antivirus: yn('antivirus'),
         encryption: yn('encryption'), backup: yn('backup'), mfa: yn('mfa'), eol: yn('eol') === true,
         openPorts: String(fd.get('ports') || '').split(/[,\s]+/).filter(Boolean) }
     });
-    if (a) { state.assets.push(a); state.demo = state.assets.every(function (x) { return x.demo; }); }
+    if (a) { state.assets.push(a); if (!a.roomId && a.type !== 'cloud' && a.type !== 'web') msg(t('room_new_prompt')); state.diagrams = {}; state.demo = state.assets.every(function (x) { return x.demo; }); }
     $('assetModal').hidden = true;
     recordHistory(); render();
   });
@@ -1091,10 +1355,28 @@
       try {
         var r = /\.csv$/i.test(file.name) ? SP.parseCSV(text) : SP.parseCollectorJSON(text);
         if (!r.assets.length && !r.vulns.length) throw new Error('empty');
+        (r.rooms || []).forEach(function (room) {
+          if (!state.rooms.some(function (x) { return x.id === room.id; })) state.rooms.push(room);
+        });
         r.assets.forEach(function (a) {
           var i = state.assets.findIndex(function (x) { return x.id === a.id; });
-          if (i >= 0) state.assets[i] = a; else state.assets.push(a);
+          if (i >= 0) {
+            if (!a.roomId && state.assets[i].roomId) a.roomId = state.assets[i].roomId;
+            state.assets[i] = a;
+          } else state.assets.push(a);
+          if (!a.roomId && a.roomName) {
+            var found = state.rooms.filter(function (x) {
+              return x.name === a.roomName && (!a.floor || (x.floor || '') === a.floor) && (!a.site || (x.site || '') === a.site);
+            })[0];
+            if (found) a.roomId = found.id;
+            else if (a.roomName) {
+              var created = SP.addRoom(state, { name: a.roomName, site: a.site, floor: a.floor, template: 'custom' });
+              if (created) a.roomId = created.id;
+            }
+          }
         });
+        state.diagrams = {};
+        if (state.assets.some(function (a) { return !SP.assetRoomId(state, a); })) msg(t('room_unassigned_hint'));
         r.vulns.forEach(function (v) {
           var i = state.vulns.findIndex(function (x) { return x.id === v.id; });
           if (i >= 0) state.vulns[i] = v; else state.vulns.push(v);
@@ -1151,9 +1433,10 @@
     if (kind === 'json') download('shieldposture-' + stamp + '.json', JSON.stringify(SP.exportState(state), null, 2), 'application/json');
     else if (kind === 'md') download('shieldposture-' + stamp + '.md', '# ' + reportLines().join('\n\n- '), 'text/markdown');
     else if (kind === 'csv') {
-      var rows = [['name', 'type', 'os', 'version', 'host', 'score', 'lastSeen']];
+      var rows = [['name', 'type', 'os', 'version', 'host', 'score', 'lastSeen', 'room', 'site', 'floor']];
       state.assets.forEach(function (a) {
-        rows.push([a.name, a.type, a.os, a.version, a.host, Math.round(SP.assetScore(a, state.vulns)), a.lastSeen]);
+        var rm2 = SP.roomById(state, SP.assetRoomId(state, a));
+        rows.push([a.name, a.type, a.os, a.version, a.host, Math.round(SP.assetScore(a, state.vulns)), a.lastSeen, rm2 ? rm2.name : '', rm2 ? (rm2.site || '') : '', rm2 ? (rm2.floor || '') : '']);
       });
       download('shieldposture-assets-' + stamp + '.csv',
         rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\n'), 'text/csv');
@@ -1169,7 +1452,6 @@
   $('modeGeneral').addEventListener('click', function () { state.mode = 'general'; render(); });
   $('modeAdvanced').addEventListener('click', function () { state.mode = 'advanced'; render(); });
   $('langSel').addEventListener('change', function () { state.lang = $('langSel').value; render(); });
-  $('adClose').addEventListener('click', function () { state.settings.adClosed = true; render(); });
   Array.prototype.forEach.call(document.querySelectorAll('.consentChk'), function (c) {
     c.addEventListener('change', function () {
       var all = Array.prototype.every.call(document.querySelectorAll('.consentChk'), function (x) { return x.checked; });
@@ -1204,9 +1486,20 @@
     ok(SP.roleTabs('boss', 'general').length === 5, 'role tabs boss');
     ok(SP.roleTabs('staff', 'general').indexOf('cloud') < 0, 'role tabs staff limited');
     ok(SP.assignmentStatus({ status: 'open', due: '2020-01-01' }, '2026-12-19') === 'overdue', 'assignment overdue');
-    ok(document.getElementById('adSlot').hidden === true, 'no ads internal');
+    ok(!document.querySelector('aside'), 'no ads internal');
     ok(SP.buildDiagram(state, 'network').nodes.length > 3, 'diagram generated');
     ok(SP.buildDiagram(state, 'network').edges.some(function (e) { return e.inferred; }), 'diagram inferred edges');
+    ok(SP.roomSummary(state).length >= 5, 'room summary');
+    ok(SP.roomSummary(state).some(function (r) { return r.room.id === 'room-cloud'; }), 'cloud virtual room');
+    ok(SP.filterDiagram(SP.buildDiagram(state, 'network'), state, { mode: 'room', roomId: 'room-server' }).nodes
+      .some(function (n) { return n.external; }), 'single room external stubs');
+    ok(SP.filterDiagram(SP.buildDiagram(state, 'arch'), state, { mode: 'floor', floor: '地下', site: '總公司' }).rooms.length === 1, 'floor filter');
+    ok(SP.buildDiagram(state, 'network').rooms.length >= 5, 'room boxes generated');
+    ok(SP.reportData(state, 'simple', {}).rooms.length >= 5, 'report room overview');
+    ok(Object.keys(SP.ORG_TEMPLATES).length === 5, 'org templates 5');
+    ok(SP.demoData('school').rooms.some(function (r) { return r.name === '電腦室'; }), 'school demo rooms');
+    ok(SP.orgRoleKey('carehome', 'boss') === 'org_role_carehome_boss', 'org role names');
+    ok(SP.reportData(state, 'simple', {}).orgType === state.orgType, 'report org type');
     ok(document.documentElement.scrollWidth <= window.innerWidth + 1, 'no horizontal overflow');
     var pre = document.createElement('pre'); pre.id = 'autotest-results';
     pre.textContent = results.join('\n'); document.body.appendChild(pre);

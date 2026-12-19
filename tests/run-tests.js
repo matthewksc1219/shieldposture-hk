@@ -137,7 +137,11 @@ ok(fs.existsSync(__dirname + '/../docs/STAFF_ONE_PAGER.md'), 'staff one-pager ex
 ok(fs.existsSync(__dirname + '/../docs/INTERNAL_DEPLOYMENT.md'), 'internal deployment guide exists');
 const appSrc = fs.readFileSync(__dirname + '/../js/app.js', 'utf8');
 ok(appSrc.includes('delete a.key'), 'keys stripped before localStorage save');
-ok(appSrc.includes('showAd = false'), 'no ads in internal tool');
+ok(!appSrc.includes('adSlot') && !appSrc.includes('adsOff'), 'no ad slot / ad-removal switch in code');
+const codeFiles = ['index.html', 'js/app.js', 'js/core.js', 'js/i18n.js', 'css/app.css'];
+const codeAll = codeFiles.map(f => fs.readFileSync(__dirname + '/../' + f, 'utf8')).join('\n');
+ok(!/adsense|googletagmanager|google-analytics|doubleclick|adslot|data-ad-client|fbq\(|gtag\(/i.test(codeAll), 'no ad/tracker code anywhere');
+ok(!I18N.STR['zh-Hant'].ad_demo && !!I18N.STR['zh-Hant'].no_ads_note, 'no ad strings, no-ads principle string');
 
 
 /* diagrams */
@@ -161,6 +165,76 @@ const shrunk = SP.mergeDiagram(diag, SP.buildDiagram({ assets: [], vulns: [] }, 
 ok(shrunk.missing.length > 0 && shrunk.diagram.nodes.some(n => n.missing), 'missing devices flagged');
 const laid = SP.autoLayout(diag);
 ok(laid.nodes.every(n => typeof n.x === 'number' && typeof n.y === 'number'), 'auto layout positions');
+
+
+/* rooms: site -> floor -> room -> device */
+const roomState = SP.demoData();
+ok(roomState.rooms.length === 5 && roomState.assets.every(a => a.roomId), 'demo rooms assigned');
+const sums = SP.roomSummary(roomState);
+ok(sums.length === 6 && sums.some(r => r.room.id === 'room-cloud' && r.assetCount === 2), 'cloud virtual room summary');
+ok(sums.find(r => r.room.id === 'room-server').assetCount === 3, 'server room devices');
+ok(sums.every(r => r.score === null || (r.score >= 0 && r.score <= 100)), 'room scores in range');
+ok(sums.find(r => r.room.id === 'room-warehouse').worstAsset.id === 'demo-oldwin', 'room worst asset');
+ok(sums.find(r => r.room.id === 'room-warehouse').counts.critical >= 1, 'room critical count');
+const newRoom = SP.addRoom(roomState, { name: '接待處', site: '分店', floor: '地下', template: 'reception', owner: '行政部' });
+ok(!!newRoom && SP.roomById(roomState, newRoom.id).floor === '地下', 'add room with floor/site');
+ok(SP.renameRoom(roomState, newRoom.id, { name: '接待大堂' }) && SP.roomById(roomState, newRoom.id).name === '接待大堂', 'rename room');
+eq(SP.assignAssets(roomState, ['demo-win', 'demo-printer'], newRoom.id), 2, 'bulk assign to room');
+ok(SP.assetRoomId(roomState, roomState.assets.find(a => a.id === 'demo-win')) === newRoom.id, 'bulk assign applied');
+ok(SP.deleteRoom(roomState, newRoom.id) && roomState.assets.find(a => a.id === 'demo-win').roomId === '', 'delete room unassigns, keeps device');
+ok(SP.roomSummary(roomState).some(r => r.room.id === 'room-unassigned' && r.assetCount === 2), 'unassigned room appears');
+ok(!SP.deleteRoom(roomState, 'room-cloud'), 'cannot delete cloud virtual room');
+const roomDiag = SP.buildDiagram(SP.demoData(), 'network');
+ok(roomDiag.rooms.length === 6 && roomDiag.nodes.filter(n => n.assetId).every(n => n.roomId), 'diagram room boxes + node rooms');
+const boxesSorted = roomDiag.rooms.slice().sort((a, b) => a.y - b.y);
+ok(boxesSorted.every((b, i) => i === 0 || b.y >= boxesSorted[i - 1].y + boxesSorted[i - 1].h), 'room boxes do not overlap');
+const single = SP.filterDiagram(roomDiag, SP.demoData(), { mode: 'room', roomId: 'room-server' });
+ok(single.rooms.length === 1 && single.nodes.some(n => n.external && n.externalRoom), 'single room filter + external stubs labelled');
+ok(single.nodes.filter(n => n.assetId && !n.external).every(n => n.roomId === 'room-server'), 'single room only its devices');
+const floorF = SP.filterDiagram(roomDiag, SP.demoData(), { mode: 'floor', floor: '地下', site: '總公司' });
+ok(floorF.rooms.length === 1 && floorF.rooms[0].id === 'room-warehouse', 'floor filter');
+const archRooms = SP.buildDiagram(SP.demoData(), 'arch');
+ok(archRooms.nodes.some(n => n.assetId === 'demo-cloud' && n.roomId === 'room-cloud'), 'arch cloud in virtual room');
+ok(archRooms.nodes.some(n => n.assetId === 'demo-nas' && n.roomId === 'room-server'), 'arch server room components');
+const roomCsv = SP.roomCsvRows(SP.demoData());
+ok(roomCsv[0].includes('room') && roomCsv.some(r => r[1] === '伺服器房' && r[7] === 'NAS 備份機'), 'room CSV rows');
+const parsedRooms = SP.parseRoomCSV(roomCsv.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n'));
+ok(parsedRooms.rooms.length >= 5 && parsedRooms.assignments.length === 9, 'room CSV parse roundtrip');
+const importState = SP.demoData();
+importState.assets.forEach(a => { a.roomId = ''; });
+ok(SP.applyRoomImport(importState, parsedRooms) === 9, 'room CSV import assigns');
+ok(importState.assets.find(a => a.id === 'demo-nas').roomId === 'room-server', 'room import mapping correct');
+const repRooms = SP.reportData(SP.demoData(), 'simple', {});
+ok(repRooms.rooms.length === 6 && repRooms.rooms.some(r => r.name === '伺服器房' && r.owner === 'IT 部'), 'simple report room overview');
+ok(!JSON.stringify(SP.reportData(SP.demoData(), 'pro', { mask: true })).includes('伺服器房'), 'masked report hides room names');
+ok(SP.exportState(SP.demoData()).rooms.length === 5, 'export includes rooms');
+const collectorRoom = SP.parseCollectorJSON(JSON.stringify({ rooms: [{ id: 'r1', name: 'IT 房', floor: '2樓' }],
+  assets: [{ id: 'a1', name: 'PC', type: 'windows', roomId: 'r1', checks: {} }] }));
+ok(collectorRoom.rooms.length === 1 && collectorRoom.assets[0].roomId === 'r1', 'collector rooms import');
+const csvRoom = SP.parseCSV('name,type,room,floor,site\nPC9,windows,辦公室,1樓,總公司\n');
+ok(csvRoom.assets[0].roomName === '辦公室' && csvRoom.assets[0].floor === '1樓', 'asset CSV room columns');
+ok(SP.ROOM_TEMPLATES.includes('server') && SP.ROOM_TEMPLATES.includes('classroom'), 'room templates');
+ok(!JSON.stringify(SP.roomCsvRows(Object.assign({}, SP.demoData(), { password: SECRET }))).includes(SECRET), 'room CSV no password');
+
+
+/* organisation templates */
+eq(Object.keys(SP.ORG_TEMPLATES).length, 5, 'org templates 5 types');
+ok(SP.ORG_TEMPLATES.school.rooms.some(r => r.name === '電腦室'), 'school rooms');
+ok(SP.ORG_TEMPLATES.carehome.rooms.some(r => r.name.includes('藥房')), 'carehome rooms');
+ok(SP.ORG_TEMPLATES.ngo.rooms.some(r => r.name === '輔導室'), 'ngo rooms');
+const orgState = { rooms: [], assets: [], orgType: 'company' };
+eq(SP.applyOrgTemplate(orgState, 'school'), 7, 'apply school template rooms');
+eq(orgState.orgType, 'school', 'org type set');
+eq(SP.applyOrgTemplate(orgState, 'school'), 0, 'apply template no duplicates');
+eq(SP.orgRoleKey('school', 'boss'), 'org_role_school_boss', 'school role name key');
+eq(SP.orgRoleKey('ngo', 'staff'), 'org_role_ngo_staff', 'ngo role name key');
+const schoolDemo = SP.demoData('school');
+ok(schoolDemo.orgType === 'school' && schoolDemo.rooms.some(r => r.name === '伺服器房'), 'school demo data');
+ok(schoolDemo.assets.every(a => a.roomId), 'school demo assets assigned');
+const careDemo = SP.demoData('carehome');
+ok(careDemo.rooms.some(r => r.name.includes('護士站')), 'carehome demo data');
+eq(SP.reportData(Object.assign({}, SP.demoData(), { orgType: 'ngo' }), 'simple', {}).orgType, 'ngo', 'report org wording type');
+ok(!!I18N.STR['zh-Hant'].org_privacy_school && !!I18N.STR['en'].rep_org_disclaimer, 'org privacy + report disclaimer strings');
 
 /* i18n alignment */
 const langs = I18N.LANGS;
