@@ -175,3 +175,15 @@ body.reduce-motion .skeleton div{animation:none}
 /* v1.7.0 labels/share: spacious, print-safe */
 .dev-qr svg{max-width:180px;height:auto}
 @media print{#printArea .action{break-inside:avoid}}
+
+/* v2.0.0 quick scan + log centre: spacious, one focus, no card wall */
+.quick-hero{border-left:8px solid var(--accent,#2563eb)}
+.quick-stream{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:16px}
+.quick-item{padding:16px 18px;line-height:1.65}
+.quick-item h3{margin-top:0;overflow-wrap:anywhere}
+.quick-hero code{display:block;overflow-wrap:anywhere;white-space:pre-wrap;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0}
+.log-list{line-height:1.8;padding-left:1.3em}
+.log-list li{margin-bottom:12px;overflow-wrap:anywhere}
+#logCentre .stats{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+@media(max-width:700px){.quick-stream{grid-template-columns:1fr}.quick-item{padding:14px}}
+@media print{#printArea table{width:100%}#printArea .stats{display:flex;gap:16px}}

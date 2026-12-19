@@ -659,6 +659,69 @@ ok(SP.qrSvg('https://example.invalid/').includes('<svg'),'regression qr still bu
 ok(I18N.LANGS.every(l=>Object.keys(I18N.STR[l]).length===Object.keys(I18N.STR['zh-Hant']).length),'regression i18n aligned');
 }
 
+/* v2.0.0 quick scan + log centre */
+{
+  const targets = SP.authorizedQuickTargets(['192.168.1.0/24', '8.8.8.0/24', '10.0.0.0/16', 'junk']);
+  ok(targets.valid.length === 1 && targets.hostCount === 254, 'quick authorised subnet hosts');
+  ok(targets.rejected.some(r => r.reason === 'not_private'), 'quick public subnet rejected');
+  ok(targets.rejected.some(r => r.reason === 'too_large'), 'quick oversized subnet rejected');
+  ok(targets.rejected.some(r => r.reason === 'invalid_cidr'), 'quick invalid subnet rejected');
+  const clamped = SP.clampQuickSettings({ concurrency: 99, probesPerSec: 999, timeoutMs: 9999 });
+  ok(clamped.concurrency === 32 && clamped.probesPerSec === 50 && clamped.timeoutMs === 2000,
+    'quick settings gentle caps');
+  const plan = SP.quickScanPlan(SP.demoData());
+  ok(plan.focusOnly === true && plan.fullChecklistItems === 17 && plan.browserCanProbeLan === false &&
+     plan.readOnly === true && plan.estimateSeconds > 0, 'quick plan honest focus-only');
+  ok(SP.fingerprintDevice({ openPorts: [9100], hostname: 'office-printer' }).kind === 'printer' &&
+     SP.fingerprintDevice({ openPorts: [9100], hostname: 'office-printer' }).confidence >= 75, 'fingerprint printer high confidence');
+  ok(SP.fingerprintDevice({ openPorts: [554] }).kind === 'camera', 'fingerprint camera');
+  ok(SP.fingerprintDevice({}).band === 'low' && SP.fingerprintDevice({}).inferred === true,
+    'fingerprint unknown low inferred');
+  const demo = SP.demoData();
+  const result = SP.runQuickScan(demo, SP.quickObservationsFromState(demo));
+  ok(result.summary.newCount === 1 && result.summary.offlineCount >= 1, 'quick new + offline demo');
+  ok(result.items.every(i => i.fingerprint && typeof i.fingerprint.confidence === 'number'),
+    'quick fingerprint confidence every item');
+  SP.applyQuickScan(demo, result);
+  ok(demo.newDevices.length === 1 && demo.quickHistory.length === 1, 'quick apply new device + history');
+  const again = SP.runQuickScan(demo, SP.quickObservationsFromState(demo));
+  ok(again.summary.skippedCount >= 10, 'quick incremental cache skips unchanged');
+  const presence = SP.devicePresence(demo);
+  ok(presence.offline >= 1 && presence.rows[0].online === false && !!presence.rows[0].lastSeenAt,
+    'presence offline last-seen first');
+  const page = SP.quickOnePager(demo, result, { mask: true });
+  ok(page.focusOnly === true && !JSON.stringify(page).includes('10.10.20.87') &&
+     !JSON.stringify(page).includes('AA:BB:CC'), 'quick one-pager masked');
+  const parsed = SP.parseCollectorJSON(JSON.stringify({
+    collector: 'test', authorizedSubnets: ['192.168.1.0/24'],
+    quickScan: { mode: 'quick', focusOnly: true, complete: true },
+    neighbours: [{ ip: '192.168.1.50', mac: 'aa-bb-cc-00-00-50', openPorts: [9100] }],
+    asset: { id: 'x', name: 'PC', type: 'windows', checks: {} } }));
+  ok(parsed.neighbours.length === 1 && parsed.neighbours[0].fingerprint.kind === 'printer' &&
+     parsed.authorizedSubnets.length === 1, 'collector quick neighbours parsed');
+  const logs = SP.demoData();
+  SP.addLog(logs, { category: 'login', action: 'login_failed', actor: 'admin',
+    result: 'failed', detail: 'password=should-not-appear Bearer abc.def.ghi' });
+  SP.addLog(logs, { category: 'patch', action: 'patch_approved', actor: 'admin', result: 'success' });
+  const review = SP.logReview(logs);
+  ok(!JSON.stringify(review).includes('should-not-appear') &&
+     !JSON.stringify(review).includes('abc.def.ghi') && review.secretsLogged === false,
+    'log secrets never stored');
+  ok(SP.logReview(logs, { category: 'login' }).total === 1 &&
+     SP.logReview(logs, { query: 'patch' }).total >= 1, 'log search + category filter');
+  ok(SP.logCsvRows(logs).length >= 3, 'log csv export rows');
+  logs.serverAudit = [{ at: '2026-12-19T09:00:00', user: 'admin', action: 'login', detail: 'ok' }];
+  ok(SP.logReview(logs, { category: 'login' }).total === 2, 'log central audit merged');
+  logs.logSettings.retentionDays = 30;
+  SP.addLog(logs, { at: '2020-01-01T00:00:00', category: 'system', action: 'system_event' });
+  ok(!logs.logs.some(l => l.at.startsWith('2020')), 'log retention prunes old');
+  ok(I18N.LANGS.every(l => I18N.STR[l].quick_title && I18N.STR[l].log_title &&
+     I18N.STR[l].fp_confidence), 'trilingual quick log strings');
+  const rep = SP.reportData(SP.demoData(), 'pro', { mask: true });
+  ok(rep.quick && rep.presence && rep.logs &&
+     !JSON.stringify(rep).includes('192.168.1.1'), 'report quick presence logs masked');
+}
+
 /* i18n alignment */
 const langs = I18N.LANGS;
 const keySets = langs.map(l => Object.keys(I18N.STR[l]).sort().join('|'));

@@ -18,7 +18,7 @@
   state.intelSources = state.intelSources || {};
   state.siteSummaries = state.siteSummaries || []; state.exercises = state.exercises || []; state.responsibility = state.responsibility || {}; state.policiesAdopted = state.policiesAdopted || []; state.updatePref = state.updatePref || {};
   state.scheduleSettings = SP.clampScheduleSettings(state.scheduleSettings || SP.defaultScheduleSettings(state.orgType));
-  SP.ensureScheduledScan(state); SP.ensurePopup(state); state.scoreWeights = state.scoreWeights || {};
+  SP.ensureScheduledScan(state); SP.ensurePopup(state); SP.ensureQuick(state); SP.ensureLogs(state); state.scoreWeights = state.scoreWeights || {};
   if (!state.sync.deviceTypeSet) { state.sync.deviceType = SP.deviceKind(navigator.userAgent, window.innerWidth, 'ontouchstart' in window); }
   if (!state.sync.serverUrl && location.protocol.indexOf('http') === 0) state.sync.serverUrl = location.origin;
   var tab = params.get('tab') || 'home', vulnFilter = 'all', aiResult = '';
@@ -616,9 +616,407 @@
     });
   }
 
+  /* ---------- v2.0.0 quick scan + log centre ---------- */
+  var quick = null; /* {observations, items, idx, paused, cancelled, finished, result, timer, startedAt, estimateSeconds} */
+  var quickMask = false, logQuery = '', logCategory = 'all', logResult = 'all', logMsg = '';
+  function fmtSeen(v) {
+    if (!v) return t('quick_never_seen');
+    var ms = Date.now() - Date.parse(v);
+    if (isNaN(ms)) return String(v);
+    var hours = Math.round(ms / 3600e3);
+    var rel = hours < 48 ? t('quick_hours_ago').replace('{n}', Math.max(0, hours))
+      : t('quick_days_ago').replace('{n}', Math.round(hours / 24));
+    return String(v).replace('T', ' ').slice(0, 16) + ' (' + rel + ')';
+  }
+  function fpHtml(fp) {
+    if (!fp) return '';
+    var light = fp.band === 'high' ? '🟢' : (fp.band === 'medium' ? '🟡' : '🔴');
+    return light + ' ' + esc(t('fp_kind_' + fp.kind)) + ' · ' + esc(t('fp_confidence')) +
+      ' ' + fp.confidence + '% (' + esc(t('fp_band_' + fp.band)) + ')' +
+      (state.mode === 'advanced' && fp.reasons && fp.reasons.length
+        ? '<br><span class="muted">' + fp.reasons.map(function (r) { return esc(t(r)); }).join('；') + '</span>' : '');
+  }
+  function presenceHtml(online, lastSeenAt) {
+    var tag = online === true ? '🟢 ' + t('quick_online')
+      : (online === false ? '🔴 ' + t('quick_offline_tag') : '🟡 ' + t('quick_unknown_presence'));
+    return esc(tag) + ' · ' + esc(t('quick_last_seen')) + '：' + esc(fmtSeen(lastSeenAt));
+  }
+  function quickItemHtml(item) {
+    var sev = item.findings.length ? item.findings[0].severity : 'low';
+    return '<article class="quick-item action ' + sev + '"><h3>' +
+      (item.isNew ? '🆕 ' : '') + esc(item.assetName) +
+      (item.observation.demo ? ' <span class="tag demo">' + esc(t('demo_tag')) + '</span>' : '') +
+      (item.isNew ? ' <span class="tag high">' + esc(t('quick_new')) + '</span>' : '') +
+      (item.skippedDeepCheck ? ' <span class="tag">' + esc(t('quick_unchanged')) + '</span>' : '') + '</h3>' +
+      '<p>' + fpHtml(item.fingerprint) + '<br>' + presenceHtml(item.online, item.lastSeenAt) +
+      (item.os ? '<br>' + esc(item.os) + ' ' + esc(item.version) : '') +
+      (item.endpoint && item.endpoint.product ? '<br>Endpoint：' + esc(item.endpoint.product) : '') +
+      (item.lastPatchDate ? '<br>' + esc(t('patch_last')) + '：' + esc(item.lastPatchDate) : '') +
+      (state.mode === 'advanced' && item.observation.ip ? '<br><span class="muted">' +
+        esc(item.observation.ip) + (item.observation.mac ? ' · ' + esc(item.observation.mac) : '') +
+        ' · ' + esc((item.observation.openPorts || []).join(', ')) + '</span>' : '') + '</p>' +
+      (item.findings.length ? '<p>' + item.findings.map(function (f) {
+        return '<span class="tag ' + f.severity + '">' + esc(findingTitle(f)) + '</span>';
+      }).join(' ') + '</p>' : '') +
+      (item.isNew ? '<button class="btn" data-quick-ack="' + esc(item.key) + '" type="button">' +
+        esc(t('quick_new_ack')) + '</button>' : '') + '</article>';
+  }
+  function quickResultNow() {
+    if (quick && quick.result) return quick.result;
+    if (quick && quick.items.length) {
+      return SP.runQuickScan(state, quick.items.map(function (i) { return i.observation; }),
+        { now: quick.startedAt, partial: !quick.finished, cancelled: quick.cancelled });
+    }
+    return null;
+  }
+  function quickCard() {
+    SP.ensureQuick(state); SP.ensureLogs(state);
+    var plan = SP.quickScanPlan(state);
+    var presence = SP.devicePresence(state);
+    var fresh = state.newDevices.filter(function (d) { return !d.acknowledged; });
+    var html = '<div class="card scan-hero quick-hero"><h2>' + esc(t('quick_title')) +
+      ' <span class="tag medium">' + esc(t('quick_focus_only')) + '</span></h2>' +
+      '<button class="btn primary scan-big" id="quickBigBtn" type="button">' +
+      esc(t('quick_btn')) + '</button><p>' + esc(t('quick_desc')) + '</p>' +
+      '<p class="muted">' + esc(t('quick_honest')) + '</p>' +
+      '<p>' + esc(t('quick_eta').replace('{n}', plan.estimateSeconds)) + ' · ' +
+      esc(t('quick_incremental')) + '<br><span class="muted">' +
+      esc(state.quickCache.updatedAt
+        ? t('quick_cache_note').replace('{t}', fmtSeen(state.quickCache.updatedAt))
+        : t('quick_no_cache')) + '</span></p>' +
+      '<div class="stats"><div class="stat"><b>' + presence.online + '</b>' + esc(t('quick_online')) + '</div>' +
+      '<div class="stat"><b>' + presence.offline + '</b>' + esc(t('quick_offline')) + '</div>' +
+      '<div class="stat"><b>' + fresh.length + '</b>' + esc(t('quick_new')) + '</div></div>';
+    if (fresh.length) {
+      html += '<p class="banner danger"><strong>' + esc(t('quick_new_alert')) + '（' + fresh.length + '）</strong></p><ul>' +
+        fresh.map(function (d) {
+          return '<li>🆕 <strong>' + esc(d.name) + '</strong> · ' + fpHtml(d.fingerprint) +
+            '<br>' + presenceHtml(true, d.lastSeenAt) +
+            ' <button class="btn" data-quick-ack="' + esc(d.key) + '" type="button">' +
+            esc(t('quick_new_ack')) + '</button></li>';
+        }).join('') + '</ul>';
+    }
+    if (presence.offline) {
+      html += '<h3>' + esc(t('quick_offline')) + '</h3><ul>' +
+        presence.rows.filter(function (r) { return r.online === false; }).slice(0, 10).map(function (r) {
+          return '<li>🔴 <strong>' + esc(r.name) + '</strong> · ' + esc(t('quick_last_seen')) +
+            '：' + esc(fmtSeen(r.lastSeenAt)) + '</li>';
+        }).join('') + '</ul>';
+    }
+    if (state.mode === 'advanced') {
+      var s = state.quickSettings;
+      html += '<details class="ux-more"><summary>' + esc(t('quick_settings')) + '</summary>' +
+        '<div class="field"><label>' + esc(t('quick_subnets')) + '</label>' +
+        '<textarea id="quickSubnets" rows="3" placeholder="192.168.1.0/24">' +
+        esc(s.authorizedSubnets.join('\n')) + '</textarea><p class="muted">' +
+        esc(t('quick_subnets_hint')) + '</p></div>' +
+        '<div class="grid2"><div class="field"><label>' + esc(t('quick_concurrency')) +
+        '</label><input type="number" id="quickConcurrency" min="1" max="32" value="' + s.concurrency + '"></div>' +
+        '<div class="field"><label>' + esc(t('quick_rate')) +
+        '</label><input type="number" id="quickRate" min="1" max="50" value="' + s.probesPerSec + '"></div>' +
+        '<div class="field"><label>' + esc(t('quick_timeout')) +
+        '</label><input type="number" id="quickTimeout" min="200" max="2000" step="100" value="' + s.timeoutMs + '"></div>' +
+        '<div class="field"><label>' + esc(t('quick_offline_after')) +
+        '</label><input type="number" id="quickOfflineAfter" min="1" max="720" value="' + s.offlineAfterHours + '"></div></div>' +
+        '<label class="check"><input type="checkbox" id="quickIncremental"' +
+        (s.incremental ? ' checked' : '') + '> <span>' + esc(t('quick_incremental')) + '</span></label>' +
+        '<button class="btn primary" id="quickSaveSettings" type="button">' + esc(t('btn_save')) + '</button>' +
+        (plan.targets.rejected.length ? '<p class="banner danger">' + esc(t('quick_rejected')) + '<br>' +
+          plan.targets.rejected.map(function (r) {
+            return esc(r.subnet) + ' — ' + esc(t('quick_reject_' + r.reason));
+          }).join('<br>') + '</p>' : '') +
+        '<h3>' + esc(t('quick_collector_cmd')) + '</h3>' +
+        '<code>python3 collect_linux.py --quick --subnets 192.168.1.0/24 --rate 10 --concurrency 8</code>' +
+        '<code>powershell -ExecutionPolicy Bypass -File .\\Collect-Windows.ps1 -Quick -Subnets 192.168.1.0/24 -Rate 10 -Concurrency 8</code>' +
+        '<code>sh collect_macos.sh --quick --subnets 192.168.1.0/24 --rate 10 --concurrency 8</code></details>';
+    }
+    if (quick) {
+      var total = quick.observations.length;
+      var done = quick.items.length;
+      var eta = quick.finished ? 0 : Math.max(1, Math.ceil((total - done) * quick.tickMs / 1000 /
+        Math.max(1, quick.batch)));
+      html += '<div aria-live="polite"><h3>' + esc(t(quick.finished
+        ? (quick.cancelled ? 'quick_cancelled' : 'quick_done')
+        : (quick.paused ? 'quick_paused' : 'quick_running'))) + '</h3>' +
+        '<p>' + esc(t('quick_progress').replace('{a}', done).replace('{b}', total)) +
+        (quick.finished ? '' : ' · ' + esc(t('quick_eta').replace('{n}', eta))) + '</p>' +
+        '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + total +
+        '" aria-valuenow="' + done + '"><div style="width:' +
+        (total ? Math.round(done / total * 100) : 100) + '%"></div></div>' +
+        plan.steps.map(function (st) {
+          return '<span class="tag">' + esc(t(st.labelKey)) + '</span>';
+        }).join(' ') +
+        (!quick.finished
+          ? '<p><button class="btn big" id="quickPauseBtn" type="button">' +
+            esc(t(quick.paused ? 'scan_resume' : 'scan_pause')) + '</button>' +
+            '<button class="btn big" id="quickCancelBtn" type="button">' +
+            esc(t('scan_cancel')) + '</button></p>' : '') +
+        '<h3>' + esc(t('quick_stream')) + '</h3><div class="quick-stream">' +
+        quick.items.map(quickItemHtml).join('') + '</div></div>';
+      if (quick.finished && quick.result) {
+        var r = quick.result;
+        html += '<h3>' + esc(t('quick_summary')) + '</h3><div class="stats">' +
+          '<div class="stat"><b>' + r.summary.observed + '</b>' + esc(t('quick_observed')) + '</div>' +
+          '<div class="stat"><b>' + r.summary.newCount + '</b>' + esc(t('quick_new')) + '</div>' +
+          '<div class="stat"><b>' + r.summary.changedCount + '</b>' + esc(t('quick_changed')) + '</div>' +
+          '<div class="stat"><b>' + r.summary.skippedCount + '</b>' + esc(t('quick_unchanged')) + '</div>' +
+          '<div class="stat"><b>' + r.summary.offlineCount + '</b>' + esc(t('quick_offline')) + '</div></div>' +
+          '<p>' + esc(t('scan_counts').replace('{c}', r.counts.critical).replace('{h}', r.counts.high)
+            .replace('{m}', r.counts.medium).replace('{l}', r.counts.low)) + '</p>';
+      }
+    } else if (!state.assets.length) {
+      html += '<p class="muted">' + esc(t('quick_no_result')) + '</p>';
+    }
+    html += '<h3>' + esc(t('quick_onepager')) + '</h3><p class="muted">' +
+      esc(t('quick_onepager_desc')) + '</p>' +
+      '<label class="check"><input type="checkbox" id="quickMask"' + (quickMask ? ' checked' : '') +
+      '> <span>' + esc(t('quick_mask')) + '</span></label>' +
+      '<button class="btn primary" id="quickOnePagerHtml" type="button">' + esc(t('quick_download_html')) + '</button>' +
+      '<button class="btn" id="quickOnePagerMd" type="button">' + esc(t('quick_download_md')) + '</button>' +
+      '<button class="btn" id="quickOnePagerPrint" type="button">' + esc(t('quick_print')) + '</button></div>';
+    return html;
+  }
+  function startQuickScan() {
+    if (!state.consent) { msg(t('consent_needed')); return; }
+    if (quick && quick.timer) clearInterval(quick.timer);
+    var observations = SP.quickObservationsFromState(state);
+    (state.quickObservations || []).forEach(function (o) { observations.push(o); });
+    var plan = SP.quickScanPlan(state);
+    quick = { observations: observations, items: [], idx: 0, paused: false,
+      cancelled: false, finished: false, result: null, timer: null,
+      startedAt: new Date().toISOString(), estimateSeconds: plan.estimateSeconds,
+      batch: Math.max(1, Math.min(4, state.quickSettings.concurrency)), tickMs: 240 };
+    tab = 'scan';
+    render();
+    quick.timer = setInterval(quickTick, quick.tickMs);
+  }
+  function quickTick() {
+    if (!quick || quick.paused || quick.finished) return;
+    var n = 0;
+    while (quick.idx < quick.observations.length && n < quick.batch) {
+      quick.items.push(SP.classifyQuickObservation(state, quick.observations[quick.idx]));
+      quick.idx++; n++;
+    }
+    if (quick.idx >= quick.observations.length) finishQuickScan(false);
+    else render();
+  }
+  function finishQuickScan(cancelled) {
+    if (!quick || quick.finished) return;
+    if (quick.timer) clearInterval(quick.timer);
+    quick.cancelled = !!cancelled;
+    quick.finished = true;
+    quick.result = SP.runQuickScan(state,
+      quick.items.map(function (i) { return i.observation; }),
+      { now: quick.startedAt, finishedAt: new Date().toISOString(),
+        cancelled: quick.cancelled, partial: quick.cancelled });
+    SP.applyQuickScan(state, quick.result, { actor: state.role || 'admin' });
+    recordHistory();
+    render();
+  }
+  function quickOnePagerHtml() {
+    var page = SP.quickOnePager(state, quickResultNow(), { mask: quickMask });
+    var html = '<h1>' + esc(t('app_name')) + ' — ' + esc(t('quick_onepager')) + '</h1>' +
+      (page.demo ? '<p class="banner">' + esc(t('demo_banner')) + '</p>' : '') +
+      '<p>' + esc(page.generatedAt) + ' · ' + esc(t('quick_focus_only')) + '</p>' +
+      '<div class="stats"><div class="stat"><b>' + page.summary.observed + '</b>' + esc(t('quick_observed')) + '</div>' +
+      '<div class="stat"><b>' + page.summary.newCount + '</b>' + esc(t('quick_new')) + '</div>' +
+      '<div class="stat"><b>' + page.summary.offlineCount + '</b>' + esc(t('quick_offline')) + '</div>' +
+      '<div class="stat"><b>' + page.checklist.pct + '%</b>' + esc(t('checklist_coverage')) + '</div></div>' +
+      '<h2>' + esc(t('scan_top')) + '</h2>' +
+      (page.topRisks.length ? '<ol>' + page.topRisks.map(function (r) {
+        return '<li><strong>' + esc(r.name) + '</strong> — ' + esc(findingTitle(r)) +
+          ' <span class="tag ' + r.severity + '">' + esc(t('sev_' + r.severity)) + '</span></li>';
+      }).join('') + '</ol>' : '<p>' + esc(t('top3_empty')) + '</p>') +
+      '<h2>' + esc(t('quick_observed')) + '</h2><div class="tablewrap"><table><thead><tr><th>' +
+      esc(t('col_name')) + '</th><th>' + esc(t('fp_title')) + '</th><th>' + esc(t('col_os')) +
+      '</th><th>Endpoint</th><th>' + esc(t('patch_last')) + '</th><th>' + esc(t('quick_last_seen')) +
+      '</th></tr></thead><tbody>' + page.rows.map(function (r) {
+        return '<tr><td>' + (r.isNew ? '🆕 ' : '') + esc(r.name) +
+          (r.ip ? '<br><span class="muted">' + esc(r.ip) + '</span>' : '') + '</td><td>' +
+          esc(t('fp_kind_' + r.kind)) + ' · ' + r.confidence + '% (' +
+          esc(t('fp_band_' + r.band)) + ')</td><td>' + esc(r.os) + ' ' + esc(r.version) +
+          '</td><td>' + esc(r.endpoint || '—') + '</td><td>' + esc(r.lastPatchDate || '—') +
+          '</td><td>' + presenceHtml(r.online, r.lastSeenAt) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<h2>' + esc(t('quick_offline')) + '</h2>' +
+      (page.offline.length ? '<ul>' + page.offline.map(function (r) {
+        return '<li>🔴 ' + esc(r.name) + ' · ' + esc(t('quick_last_seen')) + '：' +
+          esc(fmtSeen(r.lastSeenAt)) + '</li>';
+      }).join('') + '</ul>' : '<p>—</p>') +
+      '<p class="muted">' + esc(t('quick_honest')) + '</p>';
+    return html;
+  }
+  function logActionLabel(l) {
+    var key = 'log_act_' + l.action;
+    var label = t(key);
+    return label === key ? l.action : label;
+  }
+  function logCard() {
+    SP.ensureLogs(state);
+    var review = SP.logReview(state, { query: logQuery, category: logCategory,
+      result: logResult, mask: state.logSettings.maskSensitive, limit: 100 });
+    var html = '<div class="card" id="logCentre"><h2>' + esc(t('log_title')) + '</h2>' +
+      '<p>' + esc(t('log_desc')) + '</p><p class="muted">' + esc(t('log_no_secrets')) +
+      '<br>' + esc(t('log_central_hint')) + '</p>' +
+      (logMsg ? '<p class="msg" role="status">' + esc(logMsg) + '</p>' : '') +
+      '<div class="stats">' + SP.LOG_CATEGORIES.map(function (c) {
+        return '<div class="stat"><b>' + review.byCategory[c] + '</b>' + esc(t('log_cat_' + c)) + '</div>';
+      }).join('') + '</div>' +
+      '<div class="grid2"><div class="field"><label>' + esc(t('log_search')) + '</label>' +
+      '<input type="search" id="logSearch" value="' + esc(logQuery) + '" placeholder="' +
+      esc(t('log_search_ph')) + '"></div>' +
+      '<div class="field"><label>' + esc(t('log_category')) + '</label><select id="logCategorySel">' +
+      '<option value="all">' + esc(t('log_all')) + '</option>' +
+      SP.LOG_CATEGORIES.map(function (c) {
+        return '<option value="' + c + '"' + (logCategory === c ? ' selected' : '') + '>' +
+          esc(t('log_cat_' + c)) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div class="field"><label>' + esc(t('log_result')) + '</label><select id="logResultSel">' +
+      '<option value="all">' + esc(t('log_all')) + '</option>' +
+      ['success', 'warning', 'failed', 'partial', 'info'].map(function (r) {
+        return '<option value="' + r + '"' + (logResult === r ? ' selected' : '') + '>' +
+          esc(t('log_res_' + r)) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div class="field"><label>' + esc(t('log_retention')) + '</label>' +
+      '<input type="number" id="logRetention" min="30" max="3650" value="' +
+      state.logSettings.retentionDays + '"></div></div>' +
+      '<label class="check"><input type="checkbox" id="logMask"' +
+      (state.logSettings.maskSensitive ? ' checked' : '') + '> <span>' +
+      esc(t('log_mask')) + '</span></label>' +
+      '<button class="btn primary" id="logSaveBtn" type="button">' + esc(t('log_save_settings')) + '</button>' +
+      '<button class="btn" id="logCsvBtn" type="button">' + esc(t('log_export_csv')) + '</button>' +
+       '<button class="btn" id="logJsonBtn" type="button">' + esc(t('log_export_json')) + '</button>' +
+      '<button class="btn" id="logCentralBtn" type="button">' + esc(t('log_central_refresh')) + '</button>' +
+      '<p><strong>' + esc(t('log_count').replace('{n}', review.total)) + '</strong></p>';
+    if (!review.rows.length) html += '<p class="banner">' + esc(t('log_empty')) + '</p>';
+    else if (state.mode === 'advanced') {
+      html += '<div class="tablewrap"><table><thead><tr><th>' + esc(t('log_col_time')) +
+        '</th><th>' + esc(t('log_category')) + '</th><th>' + esc(t('log_col_who')) +
+        '</th><th>' + esc(t('log_col_what')) + '</th><th>' + esc(t('log_col_result')) +
+        '</th><th>' + esc(t('log_col_detail')) + '</th></tr></thead><tbody>' +
+        review.rows.map(function (l) {
+          return '<tr><td>' + esc(fmtSeen(l.at)) + '</td><td>' + esc(t('log_cat_' + l.category)) +
+            '</td><td>' + esc(l.actor) + '</td><td>' + esc(logActionLabel(l)) +
+            '<br><span class="muted">' + esc(l.action) + ' · ' + esc(l.source) + '</span></td><td>' +
+            esc(t('log_res_' + l.result)) + '</td><td>' + esc(l.detail) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    } else {
+      html += '<ul class="log-list">' + review.rows.map(function (l) {
+        var light = l.result === 'success' ? '🟢' : (l.result === 'failed' ? '🔴' : '🟡');
+        return '<li>' + light + ' <strong>' + esc(fmtSeen(l.at)) + '</strong> — ' +
+          esc(t('log_plain_' + l.category)) + '：' + esc(logActionLabel(l)) +
+          '（' + esc(t('log_res_' + l.result)) + '）' +
+          (l.detail ? '<br><span class="muted">' + esc(l.detail) + '</span>' : '') + '</li>';
+      }).join('') + '</ul>';
+    }
+    return html + '</div>';
+  }
+  function bindV2() {
+    var qb = $('quickBigBtn');
+    if (qb) qb.addEventListener('click', startQuickScan);
+    var qp = $('quickPauseBtn');
+    if (qp) qp.addEventListener('click', function () {
+      if (quick) { quick.paused = !quick.paused; render(); }
+    });
+    var qc = $('quickCancelBtn');
+    if (qc) qc.addEventListener('click', function () { finishQuickScan(true); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-quick-ack]'), function (b) {
+      b.addEventListener('click', function () {
+        SP.acknowledgeNewDevice(state, b.getAttribute('data-quick-ack'));
+        msg(t('quick_new_ack_done')); save(); render();
+      });
+    });
+    var qSave = $('quickSaveSettings');
+    if (qSave) qSave.addEventListener('click', function () {
+      state.quickSettings = SP.clampQuickSettings({
+        authorizedSubnets: $('quickSubnets').value,
+        concurrency: Number($('quickConcurrency').value),
+        probesPerSec: Number($('quickRate').value),
+        timeoutMs: Number($('quickTimeout').value),
+        offlineAfterHours: Number($('quickOfflineAfter').value),
+        incremental: $('quickIncremental').checked });
+      SP.addLog(state, { category: 'settings', action: 'settings_saved',
+        actor: state.role || 'admin', result: 'success',
+        detail: 'quick_scan subnets=' + state.quickSettings.authorizedSubnets.length });
+      save(); render();
+    });
+    var qMask = $('quickMask');
+    if (qMask) qMask.addEventListener('change', function () { quickMask = qMask.checked; });
+    var stamp = new Date().toISOString().slice(0, 10);
+    var qHtml = $('quickOnePagerHtml');
+    if (qHtml) qHtml.addEventListener('click', function () {
+      download('shieldposture-quick-onepager-' + stamp + '.html',
+        '<!DOCTYPE html><html lang="' + state.lang + '"><meta charset="utf-8"><title>' +
+        esc(t('quick_onepager')) + '</title><style>body{font-family:sans-serif;max-width:900px;' +
+        'margin:24px auto;line-height:1.6;padding:0 16px}table{width:100%;border-collapse:collapse}' +
+        'th,td{border-bottom:1px solid #ccc;padding:8px;text-align:left}.banner{background:#fff4e0;' +
+        'border:1.5px solid #b45309;padding:10px 14px}@media print{body{margin:0}}</style><body>' +
+        quickOnePagerHtml() + '</body></html>', 'text/html');
+      SP.addLog(state, { category: 'report', action: 'export_done', actor: state.role || 'admin',
+        result: 'success', detail: 'quick_one_pager html' }); save();
+    });
+    var qMd = $('quickOnePagerMd');
+    if (qMd) qMd.addEventListener('click', function () {
+      var tmp = document.createElement('div'); tmp.innerHTML = quickOnePagerHtml();
+      download('shieldposture-quick-onepager-' + stamp + '.md',
+        '# ' + tmp.textContent.replace(/\n{3,}/g, '\n\n'), 'text/markdown');
+      SP.addLog(state, { category: 'report', action: 'export_done', actor: state.role || 'admin',
+        result: 'success', detail: 'quick_one_pager md' }); save();
+    });
+    var qPrint = $('quickOnePagerPrint');
+    if (qPrint) qPrint.addEventListener('click', function () {
+      var area = document.getElementById('printArea');
+      if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
+      area.innerHTML = quickOnePagerHtml();
+      document.body.classList.add('printing'); window.print();
+      setTimeout(function () { document.body.classList.remove('printing'); }, 500);
+    });
+    var ls = $('logSearch');
+    if (ls) ls.addEventListener('input', function () {
+      logQuery = ls.value; var pos = ls.selectionStart; render();
+      var l2 = $('logSearch'); if (l2) { l2.focus(); try { l2.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    var lc = $('logCategorySel');
+    if (lc) lc.addEventListener('change', function () { logCategory = lc.value; render(); });
+    var lr = $('logResultSel');
+    if (lr) lr.addEventListener('change', function () { logResult = lr.value; render(); });
+    var lSave = $('logSaveBtn');
+    if (lSave) lSave.addEventListener('click', function () {
+      state.logSettings.retentionDays = Number(($('logRetention') || {}).value) || 365;
+      state.logSettings.maskSensitive = !!($('logMask') && $('logMask').checked);
+      SP.ensureLogs(state); SP.pruneLogs(state);
+      SP.addLog(state, { category: 'settings', action: 'settings_saved',
+        actor: state.role || 'admin', result: 'success', detail: 'log_centre' });
+      logMsg = t('log_saved'); save(); render();
+    });
+    var lCsv = $('logCsvBtn');
+    if (lCsv) lCsv.addEventListener('click', function () {
+      var rows = SP.logCsvRows(state, { query: logQuery, category: logCategory,
+        result: logResult, mask: state.logSettings.maskSensitive });
+      download('shieldposture-logs-' + stamp + '.csv', rows.map(function (r) {
+        return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
+      }).join('\n'), 'text/csv');
+    });
+    var lCentral = $('logCentralBtn');
+    if (lCentral) lCentral.addEventListener('click', function () {
+      apiFetch('/api/audit').then(function (res) {
+        if (res.status !== 200) { logMsg = t('log_central_fail'); render(); return; }
+        state.serverAudit = res.body.audit || res.body.entries || [];
+        logMsg = t('log_central_ok'); save(); render();
+      }).catch(function () { logMsg = t('log_central_fail'); render(); });
+    });
+    var lJson = $('logJsonBtn');
+    if (lJson) lJson.addEventListener('click', function () {
+      download('shieldposture-logs-' + stamp + '.json', JSON.stringify(
+        SP.logReview(state, { query: logQuery, category: logCategory, result: logResult,
+          mask: state.logSettings.maskSensitive }), null, 2), 'application/json');
+    });
+  }
+
+
   function viewHome() {
     var empty = !state.assets.length;
-    return (empty ? onboardingCard() : '') + '<p class="muted ux-hint">' + esc(t('ux_home_hint')) + '</p>' + scoreCard() +
+    return (empty ? onboardingCard() : '') + '<p class="muted ux-hint">' + esc(t('ux_home_hint')) + '</p>' + scoreCard() + quickCard() +
       '<div class="card scan-hero"><button class="btn primary scan-big" id="scanBigBtn" type="button">' +
       esc(t('scan_big_btn')) + '</button><p>' + esc(t('scan_big_desc')) + '</p>' +
       '<p class="muted">' + esc(t('scan_honest')) + '</p></div>' + top3Card() +
@@ -637,7 +1035,9 @@
     var rows = list.map(function (a) {
       var sc = Math.round(SP.assetScore(a, state.vulns));
       var rm = SP.roomById(state, SP.assetRoomId(state, a));
-      return '<tr><td><input type="checkbox" data-asset-sel="' + esc(a.id) + '" aria-label="' + esc(t('room_select_assets')) + '"></td><td>' + esc(a.name) + (a.demo ? ' <span class="tag demo">' + esc(t('demo_tag')) + '</span>' : '') + '</td>' +
+      return '<tr><td><input type="checkbox" data-asset-sel="' + esc(a.id) + '" aria-label="' + esc(t('room_select_assets')) + '"></td><td>' + esc(a.name) + (a.demo ? ' <span class="tag demo">' + esc(t('demo_tag')) + '</span>' : '') +
+        '<br><span class="muted">' + presenceHtml(a.online, a.lastSeenAt || a.lastSeen) + '</span>' +
+        (a.fingerprint ? '<br><span class="muted">' + fpHtml(a.fingerprint) + '</span>' : '') + '</td>' +
         '<td>' + esc(t('type_' + a.type)) + '</td><td>' + esc(a.os) + ' ' + esc(a.version) + '</td>' +
         (showHost ? '<td>' + esc(a.host) + '</td>' : '') +
         '<td>' + sc + '</td><td>' + esc(rm ? ((rm.site ? rm.site + ' · ' : '') + (rm.floor ? rm.floor + ' · ' : '') + rm.name) : t('room_unassigned')) +
@@ -684,7 +1084,7 @@
   }
 
   function viewScan() {
-    var html = '<div class="card scan-hero"><button class="btn primary scan-big" id="scanBigBtn" type="button">' +
+    var html = quickCard() + '<div class="card scan-hero"><button class="btn primary scan-big" id="scanBigBtn" type="button">' +
       esc(t('scan_big_btn')) + '</button><p>' + esc(t('scan_big_desc')) + '</p>' +
       '<p class="muted">' + esc(t('scan_honest')) + '</p></div>' + checklistCard();
     if (state.mode === 'advanced') {
@@ -741,7 +1141,7 @@
           esc(t('scan_diff_persistent')) + '：' + diff.persistentItems.length + '</p>';
       }
     }
-    return html + '</div>';
+    return html + '</div>' + logCard();
   }
 
   function startScan() {
@@ -778,6 +1178,9 @@
       state.scanHistory.push({ date: new Date().toISOString().slice(0, 10), score: scan.summary.score,
         counts: scan.summary.counts, signatures: scan.summary.signatures });
       recordHistory();
+      SP.addLog(state, { category: 'scan', action: scan.cancelled ? 'quick_scan_cancelled' : 'full_scan_done',
+        actor: state.role || 'admin', result: scan.cancelled ? 'partial' : 'success',
+        detail: 'score=' + scan.summary.score + ' findings=' + scan.summary.total });
     }
     render();
   }
@@ -1403,7 +1806,7 @@
       '<button class="btn" id="importBtn" type="button">' + esc(t('btn_import')) + '</button></div>' +
       '<div class="card"><h2>' + esc(t('rep_preview')) + '</h2><div id="reportPreview">' +
       reportHtml(state.reportKind) + '</div></div>';
-    html += auditCard() + replibCard() + checklistCard() + healthCard();
+    html += logCard() + auditCard() + replibCard() + checklistCard() + healthCard();
     html += sharePackCard() + workOrderCard() + offlinePackCard();
     var hist = state.history.slice(-30);
     html += '<div class="card"><h2>' + esc(t('history_title')) + '</h2>' +
@@ -1663,7 +2066,7 @@
   function applyRemoteState(remote, version) {
     suppressQueue = true;
     ['assets','rooms','vulns','wifi','orgType','backupSchedules','accounts','vendors',
-     'incidents','assignments','todoMeta','scanHistory','cloudSnapshots','vlans','vlanRules','domains','software','shadowIt','slaDays','intelSources','scheduleSettings','riskMarks','scheduledScan','popupSettings','scoreWeights'].forEach(function (k) {
+     'incidents','assignments','todoMeta','scanHistory','cloudSnapshots','vlans','vlanRules','domains','software','shadowIt','slaDays','intelSources','scheduleSettings','riskMarks','scheduledScan','popupSettings','scoreWeights','quickSettings','quickCache','quickHistory','newDevices','logs','logSettings','reportLibrary','serverAudit'].forEach(function (k) {
       if (remote[k] != null) state[k] = remote[k];
     });
     state.diagrams = {};
@@ -1835,14 +2238,15 @@
       apiFetch('/api/login', { method: 'POST', body: JSON.stringify(Object.assign(c, {
         deviceId: state.sync.deviceId, deviceName: state.sync.deviceName,
         deviceType: state.sync.deviceType })) }).then(function (res) {
-        if (res.status !== 200) { devMsg = t('dev_msg_fail'); render(); return; }
+        if (res.status !== 200) { SP.addLog(state,{category:'login',action:'login_failed',actor:c.username,result:'failed',detail:'central'}); devMsg = t('dev_msg_fail'); save(); render(); return; }
+        SP.addLog(state,{category:'login',action:'login',actor:c.username,result:'success',detail:'central'});
         setSyncToken(res.body.token); devMsg = t('dev_msg_ok'); save(); refreshDevices(); pullSync();
       }).catch(function () { devMsg = t('dev_msg_fail'); render(); });
     });
     var logoutBtn = $('devLogout');
     if (logoutBtn) logoutBtn.addEventListener('click', function () {
       apiFetch('/api/logout', { method: 'POST', body: '{}' }).catch(function () {});
-      setSyncToken(''); serverDevices = null; pairInfo = null; render();
+      SP.addLog(state,{category:'login',action:'logout',actor:state.sync.username||state.role,result:'success',detail:'central'}); setSyncToken(''); serverDevices = null; pairInfo = null; save(); render();
     });
     var issueBtn = $('devPairIssue');
     if (issueBtn) issueBtn.addEventListener('click', function () {
@@ -3223,7 +3627,7 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
   }
 
   function bindView() {
-    bindDevices(); bindOps(); bindMultiVendor(); bindV17(); bindV18();
+    bindDevices(); bindOps(); bindMultiVendor(); bindV17(); bindV18(); bindV2();
     /* v1.2.1/v1.3.0 bindings */
     Array.prototype.forEach.call(document.querySelectorAll('[data-centre]'), function (b) {
       b.addEventListener('click', function () { centreView = b.getAttribute('data-centre'); render(); });
@@ -3698,7 +4102,7 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
     var vf = $('vulnFilter');
     if (vf) vf.addEventListener('change', function () { vulnFilter = vf.value; render(); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-approve]'), function (c) {
-      c.addEventListener('change', function () { state.patchApproved[c.getAttribute('data-approve')] = c.checked; save(); });
+      c.addEventListener('change', function () { state.patchApproved[c.getAttribute('data-approve')] = c.checked; SP.addLog(state,{category:'patch',action:'patch_approved',actor:state.role||'admin',result:c.checked?'success':'info',detail:c.getAttribute('data-approve')}); save(); });
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-cloud]'), function (c) {
       c.addEventListener('change', function () { state.cloudDone[c.getAttribute('data-cloud')] = c.checked; save(); });
@@ -3909,6 +4313,20 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
           if (r[k] && r[k].length) state[k] = (state[k] || []).concat(r[k]);
         });
         state.demo = state.assets.length > 0 && state.assets.every(function (x) { return x.demo; });
+        if (r.authorizedSubnets && r.authorizedSubnets.length) {
+          state.quickSettings.authorizedSubnets = Array.from(new Set(
+            state.quickSettings.authorizedSubnets.concat(r.authorizedSubnets)));
+        }
+        if (r.neighbours && r.neighbours.length) {
+          state.quickObservations = r.neighbours;
+          var qr = SP.runQuickScan(state, r.neighbours, { collectorComplete: !!(r.quickScan && r.quickScan.complete) });
+          SP.applyQuickScan(state, qr, { collectorComplete: !!(r.quickScan && r.quickScan.complete), actor: 'collector' });
+          quick = { observations: r.neighbours, items: qr.items, idx: r.neighbours.length,
+            paused: false, cancelled: false, finished: true, result: qr, timer: null,
+            startedAt: qr.startedAt, batch: 1, tickMs: 240 };
+        }
+        SP.addLog(state, { category: 'import', action: 'import_done', actor: state.role || 'admin',
+          result: 'success', detail: file.name + ' assets=' + r.assets.length });
         recordHistory(); msg(t('ok_import')); render();
       } catch (e) { msg(t('err_import')); }
       $('fileInput').value = '';
@@ -4100,6 +4518,18 @@ ok(SP.multiSiteReview(state).total >= 1, 'multi site review');
     ok(SP.weaknessChain(state).teachesAttack === false, 'weakness chain defence');
     ok(SP.calendarExport(state, {}).ics.indexOf('BEGIN:VCALENDAR') === 0, 'ics calendar export');
     ok(SP.maturityReview(state).certification === false, 'maturity no certification');
+    ok(!!document.getElementById('quickBigBtn'), 'quick scan big button');
+    ok(SP.quickScanPlan(state).focusOnly === true && SP.quickScanPlan(state).fullChecklistItems === 17, 'quick focus only 17 checklist');
+    ok(SP.authorizedQuickTargets(['8.8.8.0/24','192.168.1.0/24']).rejected.length === 1, 'quick public subnet rejected');
+    ok(SP.fingerprintDevice({openPorts:[9100], hostname:'printer'}).confidence >= 75, 'fingerprint confidence');
+    var qr2 = SP.runQuickScan(state, SP.quickObservationsFromState(state));
+    ok(qr2.summary.newCount === 1 && qr2.summary.offlineCount >= 1, 'quick new offline demo');
+    ok(!JSON.stringify(SP.quickOnePager(state, qr2, {mask:true})).includes('10.10.20.87'), 'quick onepager mask');
+    var ls2 = SP.demoData('company'); SP.addLog(ls2,{category:'login',action:'login_failed',actor:'admin',detail:'password=should-not-appear'});
+    ok(!JSON.stringify(SP.logReview(ls2)).includes('should-not-appear'), 'log secrets redacted');
+    ok(SP.logReview(ls2,{query:'login'}).total >= 1, 'log search filter');
+    ok(document.body.textContent.indexOf(t('log_title')) >= 0 || document.body.textContent.indexOf(t('quick_title')) >= 0, 'quick log visible');
+    ok(I18N.LANGS.every(function(l){return !!I18N.STR[l].quick_title && !!I18N.STR[l].log_title;}), 'trilingual quick log strings');
     ok(document.documentElement.scrollWidth <= window.innerWidth + 1, 'no horizontal overflow');
     var pre = document.createElement('pre'); pre.id = 'autotest-results';
     pre.textContent = results.join('\n'); document.body.appendChild(pre);

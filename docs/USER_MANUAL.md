@@ -65,3 +65,8 @@ General mode: authorisation check → tap "Scan all vulnerabilities at once" →
 
 ## v1.9.0 品質收尾
 唔加新功能：回歸測試、版面再審、文件三語、已知限制頁。之後停加功能等真實機構回饋。
+
+## v2.0.0 快速掃描＋紀錄中心
+- 首屏「快速掃描」大掣：幾分鐘查網絡設備同系統重點（版本/endpoint/patch），結果逐部即時出現，可暫停；新設備即時提醒請你確認，離線設備顯示最後出現時間，指紋類型附準確度（推測）。一鍵匯出快速掃描一頁紙（可遮蔽）。快速掃描係重點版，全面檢查先查晒 17 項；瀏覽器本身探唔到內網，真正探測由收集器喺機構內做，只掃授權私人網段、速率溫和、唯讀。
+- 「紀錄中心」（掃描頁/報告頁）：掃描、修補、登入、系統、通知等紀錄統一清單，時間邊個做乜結果一目了然；搜尋、篩選、匯出、保留期、遮蔽；密碼同 Key 永不入紀錄。一般模式白話，進階模式詳細。
+- EN: Quick scan is a focus-only check (full check covers all 17 items); streaming results, new-device alerts, offline last-seen, fingerprint confidence, one-pager export. Log centre unifies scan/patch/login/system/notification records with search, filters, export, retention and masking; secrets are never logged.

@@ -22,3 +22,11 @@ Linux 收集器已喺 Ubuntu 24.04 實測；Windows/macOS 真機未驗（見 REA
 
 ## 简体中文要点 / English key points
 本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.
+
+## v2.0.0 快速掃描模式
+- Linux：`python3 collect_linux.py --quick --subnets 192.168.1.0/24 --rate 10 --concurrency 8`
+- Windows：`powershell -ExecutionPolicy Bypass -File .\Collect-Windows.ps1 -Quick -Subnets 192.168.1.0/24 -Rate 10 -Concurrency 8`
+- macOS：`sh collect_macos.sh --quick --subnets 192.168.1.0/24 --rate 10 --concurrency 8`
+- 只探測你列明授權嘅私人網段（RFC1918/link-local，最大 1024 主機）；公開、過大、無效網段拒絕並列明原因，永不探測。ARP/鄰居表（唯讀）+常見埠 TCP connect 溫和並行探測（預設 10/秒、上限 50/秒；並行預設 8、上限 32；逾時 200–2000ms），唔登入、唔抓 banner、唔利用漏洞、唔收集密碼。鄰居表入面授權網段以外嘅設備唔會回報。
+- 輸出 `quickScan`/`neighbours`/`authorizedSubnets`，匯入 WebApp 後即時串流顯示、新設備提醒、離線最後出現、指紋準確度、一頁紙匯出。快速掃描係重點版，全面檢查先查晒 17 項。
+- EN: Quick mode probes only authorised private CIDRs you list; public/oversized/invalid subnets are rejected and never probed. Read-only ARP/neighbour table plus gentle rate-capped TCP-connect checks of common ports; no login attempts.

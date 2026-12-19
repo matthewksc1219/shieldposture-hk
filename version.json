@@ -1,5 +1,5 @@
 {
   "app": "ShieldPostureHK",
-  "version": "1.9.0",
-  "notes": "Quality closing release: regression, layout re-audit, trilingual docs, known limitations. Feature freeze pending real institution feedback. See CHANGELOG.md."
+  "version": "2.0.0",
+  "notes": "Quick scan (focus-only, authorised private subnets, gentle rate, streaming results, new-device alerts, offline last-seen, fingerprint confidence, one-pager) + log centre (unified scan/patch/login/system/notification records, search/filter/export, retention, masking, secrets never logged). See CHANGELOG.md."
 }

@@ -10,10 +10,14 @@
   只可喺你擁有或已獲授權嘅電腦運行。請先睇完呢個檔案內容先運行。
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\Collect-Windows.ps1
+  # Quick scan (opt-in, authorised private subnets only, gentle rate, read-only):
+  # powershell -ExecutionPolicy Bypass -File .\Collect-Windows.ps1 -Quick -Subnets 192.168.1.0/24 -Rate 10 -Concurrency 8
   # Optional: -OutFile C:\Temp\my-pc.json -NetworkLabel net-lan-staff
   # NetworkLabel only says which institution network this collector belongs to; never enter a WiFi password.
 #>
-param([string]$OutFile = "shieldposture-windows.json", [string]$NetworkLabel = $env:SHIELDPOSTURE_NETWORK)
+param([string]$OutFile = "shieldposture-windows.json", [string]$NetworkLabel = $env:SHIELDPOSTURE_NETWORK,
+      [switch]$Quick, [string[]]$Subnets = @(), [int]$Concurrency = 8,
+      [int]$Rate = 10, [int]$TimeoutMs = 600)
 $ErrorActionPreference = "SilentlyContinue"
 
 function BoolOrNull($v) { if ($null -eq $v) { return $null } return [bool]$v }
@@ -108,10 +112,120 @@ function Get-WifiAps {
   return $aps
 }
 
+
+# --- v2.0.0 quick scan (opt-in, authorised private subnets only, read-only) ---
+# TCP connect only to common ports, rate-capped; no login, no banner grab.
+function Test-PrivateIPv4([string]$ip) {
+  $p = $ip.Split('.'); if ($p.Count -ne 4) { return $false }
+  $a = [int]$p[0]; $b = [int]$p[1]
+  return ($a -eq 10) -or ($a -eq 172 -and $b -ge 16 -and $b -le 31) -or
+         ($a -eq 192 -and $b -eq 168) -or ($a -eq 169 -and $b -eq 254)
+}
+function ConvertTo-IPInt([string]$ip) {
+  $p = $ip.Split('.'); return ([int64]$p[0] -shl 24) + ([int64]$p[1] -shl 16) +
+    ([int64]$p[2] -shl 8) + [int64]$p[3]
+}
+function ConvertFrom-IPInt([int64]$n) {
+  return "{0}.{1}.{2}.{3}" -f (($n -shr 24) -band 255), (($n -shr 16) -band 255),
+    (($n -shr 8) -band 255), ($n -band 255)
+}
+function Invoke-QuickScan {
+  param([string[]]$Subnets, [int]$Concurrency = 8, [int]$Rate = 10, [int]$TimeoutMs = 600)
+  $Concurrency = [math]::Max(1, [math]::Min(32, $Concurrency))
+  $Rate = [math]::Max(1, [math]::Min(50, $Rate))
+  $TimeoutMs = [math]::Max(200, [math]::Min(2000, $TimeoutMs))
+  $valid = @(); $rejected = @(); $hosts = @()
+  foreach ($raw in $Subnets) {
+    if ($raw -notmatch '^(\d+\.\d+\.\d+\.\d+)/(\d+)$') {
+      $rejected += [ordered]@{ subnet = $raw; reason = 'invalid' }; continue }
+    $base = $Matches[1]; $prefix = [int]$Matches[2]
+    $count = [math]::Pow(2, 32 - $prefix)
+    if (-not (Test-PrivateIPv4 $base)) {
+      $rejected += [ordered]@{ subnet = $raw; reason = 'not_private' }; continue }
+    if ($prefix -lt 22 -or $count -gt 1024) {
+      $rejected += [ordered]@{ subnet = $raw; reason = 'too_large' }; continue }
+    $start = ConvertTo-IPInt $base
+    $valid += $raw
+    for ($i = 1; $i -lt ($count - 1); $i++) { $hosts += ConvertFrom-IPInt ($start + $i) }
+  }
+  $started = (Get-Date).ToUniversalTime().ToString('o')
+  $neighbours = @{}
+  try {
+    Get-NetNeighbor -AddressFamily IPv4 | Where-Object {
+      $_.State -notin @('Unreachable','Incomplete') -and $_.LinkLayerAddress
+    } | ForEach-Object { $neighbours[$_.IPAddress] = $_.LinkLayerAddress.Replace('-',':') }
+  } catch {
+    arp -a | ForEach-Object {
+      if ($_ -match '(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F-]{17})') {
+        $neighbours[$Matches[1]] = $Matches[2].Replace('-',':').ToUpper() } }
+  }
+  $discovery = @(80, 443, 445, 22)
+  $common = @(22,23,53,80,135,139,443,445,515,554,631,3389,5000,5900,8000,8080,8443,9100)
+  $responsive = @{}
+  $delayMs = [int](1000 / $Rate)
+  # Parallel host batches (Start-Job, works on Windows PowerShell 5.1+),
+  # each probe still rate-delayed; concurrency capped above.
+  for ($i = 0; $i -lt $hosts.Count; $i += $Concurrency) {
+    $batch = $hosts[$i..([math]::Min($i + $Concurrency - 1, $hosts.Count - 1))]
+    $jobs = @()
+    foreach ($ip in $batch) {
+      $jobs += Start-Job -ScriptBlock {
+        param($ip, $discovery, $common, $timeout, $delayMs, $known)
+        function Probe($ip, $port, $timeout) {
+          Start-Sleep -Milliseconds $delayMs
+          $client = New-Object System.Net.Sockets.TcpClient
+          try {
+            $task = $client.ConnectAsync($ip, $port)
+            if (-not $task.Wait($timeout)) { return $null }
+            return 'open'
+          } catch {
+            $inner = $_.Exception.InnerException
+            if ($inner -and $inner.SocketErrorCode -eq 'ConnectionRefused') { return 'refused' }
+            return $null
+          } finally { $client.Close() }
+        }
+        $alive = $known; $open = @()
+        foreach ($port in $discovery) {
+          $r = Probe $ip $port $timeout
+          if ($r -eq 'open') { $open += $port; $alive = $true }
+          elseif ($r -eq 'refused') { $alive = $true }
+        }
+        if ($alive) {
+          foreach ($port in $common) {
+            if ($open -contains $port -or $discovery -contains $port) { continue }
+            if ((Probe $ip $port $timeout) -eq 'open') { $open += $port }
+          }
+        }
+        [pscustomobject]@{ ip = $ip; alive = $alive; open = @($open | Sort-Object -Unique) }
+      } -ArgumentList $ip, $discovery, $common, $TimeoutMs, $delayMs, $neighbours.ContainsKey($ip)
+    }
+    $jobs | Wait-Job | Out-Null
+    foreach ($job in $jobs) {
+      $r = Receive-Job $job
+      if ($r -and $r.alive) { $responsive[$r.ip] = @($r.open) }
+      Remove-Job $job -Force
+    }
+  }
+  $now = (Get-Date).ToUniversalTime().ToString('o')
+  $rows = @()
+  foreach ($ip in $responsive.Keys) {
+    $rows += [ordered]@{ id = "quick-$ip"; ip = $ip
+      mac = $(if ($neighbours.ContainsKey($ip)) { $neighbours[$ip] } else { '' })
+      hostname = ''; openPorts = @($responsive[$ip]); online = $true
+      lastSeenAt = $now; source = 'quick-probe' }
+  }
+  return [ordered]@{
+    meta = [ordered]@{ mode = 'quick'; focusOnly = $true; readOnly = $true
+      complete = $true; startedAt = $started; finishedAt = $now
+      settings = [ordered]@{ concurrency = $Concurrency; probesPerSec = $Rate; timeoutMs = $TimeoutMs }
+      rejected = @($rejected); observed = $rows.Count }
+    neighbours = @($rows); authorizedSubnets = @($valid) }
+}
+
 $wifiAps = @(Get-WifiAps)
 $computer = Get-CimInstance Win32_ComputerSystem
 $result = [ordered]@{
-  collector  = "ShieldPostureHK Collect-Windows.ps1 v1.6.1 (read-only)"
+  collector  = "ShieldPostureHK Collect-Windows.ps1 v2.0.0 (read-only)"
   collectorNetwork = $NetworkLabel
   networkId = $(if ($NetworkLabel -like "net-*") { $NetworkLabel } else { "" })
   networkName = $(if ($NetworkLabel -like "net-*") { "" } else { $NetworkLabel })
@@ -152,6 +266,19 @@ $result = [ordered]@{
     }
     notes = "pendingReboot=$pendingReboot; lastHotfix=$($lastHotfix.HotFixID) $($lastHotfix.InstalledOn)"
   }
+}
+if ($Quick) {
+  if (-not $Subnets -or $Subnets.Count -eq 0) {
+    Write-Host "Quick scan needs -Subnets with authorised private CIDR(s), e.g. 192.168.1.0/24. Nothing probed."
+    exit 2
+  }
+  $quickResult = Invoke-QuickScan -Subnets $Subnets -Concurrency $Concurrency -Rate $Rate -TimeoutMs $TimeoutMs
+  $result.quickScan = $quickResult.meta
+  $result.neighbours = @($quickResult.neighbours)
+  $result.authorizedSubnets = @($quickResult.authorizedSubnets)
+  $result.asset.online = $true
+  $result.asset.lastSeenAt = $quickResult.meta.finishedAt
+  Write-Host "Quick scan: $($quickResult.neighbours.Count) device(s) observed, $($quickResult.meta.rejected.Count) subnet(s) rejected."
 }
 $result | ConvertTo-Json -Depth 6 | Out-File -Encoding utf8 $OutFile
 Write-Host "Done. Wrote $OutFile (read-only collection, nothing uploaded)."

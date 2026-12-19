@@ -43,9 +43,10 @@ for line in ["PASS demo score", "PASS demo banner", "PASS top3", "PASS i18n alig
              "PASS room summary", "PASS cloud virtual room", "PASS single room external stubs",
              "PASS floor filter", "PASS org templates 5", "PASS school demo rooms", "PASS org role names", "PASS report org type", "PASS room boxes generated", "PASS report room overview",
              "PASS wifi findings demo", "PASS ai advisor top5", "PASS intel centre visible", "PASS tutorial tasks 10", "PASS devices tab all roles", "PASS pairing redeem", "PASS pairing single use", "PASS offline queue conflict not overwrite", "PASS relay diff self", "PASS relay strips keys", "PASS faq search", "PASS practice isolation", "PASS centre honest not SOC", "PASS unified todos", "PASS backup missed alert", "PASS security centre visible",
-             "PASS ops tab all roles", "PASS ops coverage", "PASS ops sla template", "PASS intel db health 10 sources", "PASS intel unverified labelled", "PASS schedule official rate cap", "PASS schedule preview 6 tasks", "PASS vlan groups uncovered", "PASS vlan honest boundary", "PASS vlan diagram filter", "PASS virtualization host vm", "PASS snapshot age warning", "PASS report virtualization section", "PASS trilingual v15 strings", "PASS transparent scoring 9 categories", "PASS score gain preview", "PASS score confidence", "PASS scheduled scan honest standalone", "PASS popup never advertising", "PASS popup candidates merged", "PASS trilingual score sched popup", "PASS multi wan entrances", "PASS multi weakest uncovered", "PASS ssid mesh grouped", "PASS network diagram filter", "PASS vendor recommendations hkcert", "PASS vendor advisory relevant", "PASS vendor unverified labelled", "PASS multi network visible", "PASS onboarding no registration", "PASS share pack no leaks", "PASS work orders generated", "PASS asset qr labels", "PASS offline pack no assets", "PASS a11y review", "PASS onboarding visible", "PASS multi site review", "PASS budget estimates", "PASS ai answer evidence", "PASS weakness chain defence", "PASS ics calendar export", "PASS maturity no certification", "PASS no horizontal overflow"]:
+             "PASS ops tab all roles", "PASS ops coverage", "PASS ops sla template", "PASS intel db health 10 sources", "PASS intel unverified labelled", "PASS schedule official rate cap", "PASS schedule preview 6 tasks", "PASS vlan groups uncovered", "PASS vlan honest boundary", "PASS vlan diagram filter", "PASS virtualization host vm", "PASS snapshot age warning", "PASS report virtualization section", "PASS trilingual v15 strings", "PASS transparent scoring 9 categories", "PASS score gain preview", "PASS score confidence", "PASS scheduled scan honest standalone", "PASS popup never advertising", "PASS popup candidates merged", "PASS trilingual score sched popup", "PASS multi wan entrances", "PASS multi weakest uncovered", "PASS ssid mesh grouped", "PASS network diagram filter", "PASS vendor recommendations hkcert", "PASS vendor advisory relevant", "PASS vendor unverified labelled", "PASS multi network visible", "PASS onboarding no registration", "PASS share pack no leaks", "PASS work orders generated", "PASS asset qr labels", "PASS offline pack no assets", "PASS a11y review", "PASS onboarding visible", "PASS multi site review", "PASS budget estimates", "PASS ai answer evidence", "PASS weakness chain defence", "PASS ics calendar export", "PASS maturity no certification", "PASS quick scan big button", "PASS quick focus only 17 checklist", "PASS quick public subnet rejected", "PASS fingerprint confidence", "PASS quick new offline demo", "PASS quick onepager mask", "PASS log secrets redacted", "PASS log search filter", "PASS trilingual quick log strings", "PASS no horizontal overflow"]:
     ok(line in dom, "autotest: " + line)
 ok("一次過掃描所有漏洞" in dom, "big scan button text on home")
+ok("快速掃描" in dom and "重點版" in dom, "quick scan button + focus-only on home")
 
 for name, size in [("mobile", "390,844"), ("tablet", "820,1180"), ("desktop", "1280,900")]:
     out = SHOTS / f"{name}.png"
@@ -129,6 +130,18 @@ res15 = run_chrome(["--dump-dom", URL + "&tab=guard"])
 ok("防守日曆" in res15.stdout and "政策範本庫" in res15.stdout and "成熟度分級" in res15.stdout, "governance calendar cards")
 for name, size, q in [("sites-desktop", "1280,1100", "&tab=ops"), ("sites-mobile", "390,1100", "&tab=ops"),
                       ("aiplus-desktop", "1280,1100", "&tab=ai"), ("calendar-mobile", "390,1100", "&tab=guard")]:
+    out = SHOTS / f"{name}.png"
+    r = run_chrome([f"--window-size={size}", f"--screenshot={out}", URL + q])
+    ok(out.exists() and out.stat().st_size > 5000, f"screenshot {name}")
+
+res16 = run_chrome(["--dump-dom", URL + "&tab=scan"])
+ok("快速掃描" in res16.stdout and "紀錄中心" in res16.stdout, "quick + log centre on scan tab")
+ok("最後出現" in res16.stdout and "指紋準確度" in res16.stdout or "快速掃描一頁紙" in res16.stdout, "offline last-seen + onepager visible")
+res17 = run_chrome(["--dump-dom", URL + "&tab=report"])
+ok("紀錄中心" in res17.stdout and "永遠唔會寫入紀錄" in res17.stdout, "log centre on report tab")
+for name, size, q in [("quick-desktop", "1280,1100", "&tab=scan"), ("quick-mobile", "390,1100", "&tab=scan"),
+                      ("quick-ipad", "820,1180", "&tab=scan"), ("log-desktop", "1280,1100", "&tab=report"),
+                      ("log-mobile", "390,1100", "&tab=report"), ("home-quick-mobile", "390,1100", "")]:
     out = SHOTS / f"{name}.png"
     r = run_chrome([f"--window-size={size}", f"--screenshot={out}", URL + q])
     ok(out.exists() and out.stat().st_size > 5000, f"screenshot {name}")

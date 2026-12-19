@@ -1,4 +1,4 @@
-# 已知限制（誠實列明，v1.9.0）
+# 已知限制（誠實列明，v2.0.0）
 
 ## 檢測範圍
 - 瀏覽器 WebApp 掃唔到內網所有設備；「一次過掃描」係編排已加入/已匯入/收集器回報資產，未覆蓋會列出點加入。
@@ -21,10 +21,17 @@
 真實 Windows/macOS 真機收集器、真雲端帳戶唯讀連線、真 AI Key 連線、真網絡/VLAN/hypervisor 環境、真 iPad Safari PWA/配對掃碼/朗讀質素、真千台設備環境、真廠商 feed 下載、商標/域名/社交正式查冊（Kenny 決定唔做，名稱風險自承，唔扮已清權）。Linux 收集器已喺 Ubuntu 實測；其餘以 mock/模擬測試為主。
 
 ## 平台與廣告
-公開 GitHub + GitHub Pages 幫社會需要；唔放 Cloudflare；永不賣廣告（全版本、任何機構類型，冇廣告位/示範位/追蹤器）。暫不試點、唔收款；v1.9.0 後停加功能，等真實機構回饋先決定下一步。
+公開 GitHub + GitHub Pages 幫社會需要；唔放 Cloudflare；永不賣廣告（全版本、任何機構類型，冇廣告位/示範位/追蹤器）。暫不試點、唔收款；v2.0.0 後停加功能，等真實機構回饋先決定下一步。
 
 ## 简体中文要点
-浏览器扫不到全部内网、跨不到 VLAN；只读不自动修补；评分是本机估算不是审计/认证；不是 SOC/24 小时监控；不监控员工学生院友、不收集密码。部分厂商无官方 feed 只能订阅加手动导入，未核实标示未接入。预算/成熟度是估算。真机/真云端/真 AI Key/真千台未验；商标查册未做不冒充清权。永不卖广告、不放 Cloudflare；v1.9.0 后停加功能等真实机构反馈。
+浏览器扫不到全部内网、跨不到 VLAN；只读不自动修补；评分是本机估算不是审计/认证；不是 SOC/24 小时监控；不监控员工学生院友、不收集密码。部分厂商无官方 feed 只能订阅加手动导入，未核实标示未接入。预算/成熟度是估算。真机/真云端/真 AI Key/真千台未验；商标查册未做不冒充清权。永不卖广告、不放 Cloudflare；v2.0.0 后停加功能等真实机构反馈。
 
 ## English key points
-A browser cannot scan your whole LAN or cross VLANs; read-only checks, no auto-patching; scores are local estimates, not audits or certification; not a SOC or 24-hour monitoring; no monitoring of staff/students/residents and no password collection. Some vendors have no official feed (subscription + manual import; unverified channels labelled not connected). Budgets/maturity are estimates. Real Windows/macOS collectors, real cloud/AI-key connections and real 1,000-device estates are unverified; no trademark search has been done and none is claimed. Never any ads, not on Cloudflare; after v1.9.0 features freeze pending real institution feedback.
+A browser cannot scan your whole LAN or cross VLANs; read-only checks, no auto-patching; scores are local estimates, not audits or certification; not a SOC or 24-hour monitoring; no monitoring of staff/students/residents and no password collection. Some vendors have no official feed (subscription + manual import; unverified channels labelled not connected). Budgets/maturity are estimates. Real Windows/macOS collectors, real cloud/AI-key connections and real 1,000-device estates are unverified; no trademark search has been done and none is claimed. Never any ads, not on Cloudflare; after v2.0.0 features freeze pending real institution feedback.
+
+## v2.0.0 快速掃描／紀錄中心限制
+- 瀏覽器 WebApp 本身探唔到內網、跨唔到 VLAN；快速掃描嘅網絡探測只由收集器喺機構內進行，WebApp 串流分析已匯入/清單數據。只掃授權私人網段，公開網段永不探測。
+- 設備指紋係按埠/名稱/廠商推測，準確度係信心標示唔係證明；新設備提醒係「請確認」唔係斷言攻擊。
+- 離線/最後出現時間靠收集器/匯入時間戳同完成掃描範圍；部分掃描冇出現唔證明設備離線。
+- 紀錄中心靠本機/中央審計紀錄，唔係 SIEM/SOC；保留期同遮蔽由機構設定，匯出前請檢查。密碼/Key 永不入紀錄並自動清洗。
+- Windows/macOS 收集器快速模式未經真機驗證（Linux 已實測）；真實網絡掃描準確度未驗。

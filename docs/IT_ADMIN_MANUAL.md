@@ -35,3 +35,8 @@
 
 ## 简体中文要点 / English key points
 本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.
+
+## v2.0.0 快速掃描＋紀錄中心（IT 管理員）
+- 收集器快速模式指令見 docs/COLLECTORS.md；進階模式可設定授權網段、並行、速率、逾時、離線門檻、增量掃描（只查有變，快取上次結果）。被拒網段會列明原因，唔會探測。
+- 新設備確認流程：提醒→核對資產/房間/VLAN→確認已知或跟進；離線清單按最後出現排序。指紋準確度低嘅設備請人手核實類型。
+- 紀錄中心保留期預設 365 日（30–3650）、遮蔽預設開；中央伺服器審計經「匯入中央審計紀錄」合併（需 audit 權限）；匯出 CSV/JSON 前檢查遮蔽。

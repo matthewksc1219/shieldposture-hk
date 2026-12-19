@@ -9,6 +9,10 @@ Changes NOTHING, uploads NOTHING, stdlib only, no root needed for most items
 authorised for. Read this file before running it.
 
 Usage: python3 collect_linux.py [output.json] [network-label]
+Quick scan (opt-in): python3 collect_linux.py --quick --subnets 192.168.1.0/24 --rate 10 --concurrency 8
+Quick scan probes ONLY authorised private subnets you list, gently (rate-capped
+TCP connect to common ports + ARP/neighbour table), read-only, no login attempts.
+Public or oversized (>1024 hosts) subnets are rejected and never probed.
 Network label example: net-lan-staff or "Staff LAN". It only labels which
 institution network this collector belongs to; never enter a WiFi password.
 """
@@ -223,14 +227,183 @@ def collect_wifi_nmcli():
                     "channel": int(chan) if chan.isdigit() else None, "known": None})
     return aps
 
+# --- v2.0.0 quick scan (opt-in, authorised private subnets only, read-only) ---
+QUICK_PORTS = [22, 23, 53, 80, 135, 139, 443, 445, 515, 554, 631, 3389,
+               5000, 5900, 8000, 8080, 8443, 9100]
+DISCOVERY_PORTS = [80, 443, 445, 22]
+
+def _is_private(ip):
+    import ipaddress
+    return ip.is_private and not ip.is_loopback and not ip.is_multicast
+
+def validate_subnets(subnets):
+    import ipaddress
+    valid, rejected, hosts = [], [], []
+    for raw in subnets[:16]:
+        try:
+            net = ipaddress.ip_network(raw.strip(), strict=False)
+        except ValueError:
+            rejected.append({"subnet": raw, "reason": "invalid"}); continue
+        if not isinstance(net, ipaddress.IPv4Network) or not _is_private(net.network_address) \
+                or not _is_private(net.broadcast_address):
+            rejected.append({"subnet": raw, "reason": "not_private"}); continue
+        if net.num_addresses > 1024:
+            rejected.append({"subnet": raw, "reason": "too_large"}); continue
+        valid.append(str(net))
+        hosts.extend(str(h) for h in net.hosts())
+    return valid, rejected, hosts[:4096]
+
+def neighbour_table():
+    """Read-only ARP/neighbour table: /proc/net/arp plus `ip neigh` if present."""
+    found = {}
+    try:
+        with open("/proc/net/arp", encoding="utf-8") as f:
+            for line in f.readlines()[1:]:
+                p = line.split()
+                if len(p) >= 4 and p[3] != "00:00:00:00:00:00":
+                    found[p[0]] = {"ip": p[0], "mac": p[3].upper(), "online": True,
+                                   "source": "arp"}
+    except OSError:
+        pass
+    code, out = run_quiet(["ip", "neigh", "show"], timeout=10)
+    if code == 0:
+        for line in out.splitlines():
+            p = line.split()
+            if len(p) >= 5 and "lladdr" in p:
+                ip = p[0]; mac = p[p.index("lladdr") + 1].upper()
+                state = p[-1]
+                if state not in ("FAILED", "INCOMPLETE") and ip.count(".") == 3:
+                    found.setdefault(ip, {"ip": ip, "mac": mac, "online": True,
+                                          "source": "neighbour"})
+    return found
+
+class _RateLimiter:
+    def __init__(self, per_sec):
+        import threading, time
+        self.interval = 1.0 / max(1, per_sec)
+        self.lock = threading.Lock(); self.next_at = 0.0; self.time = time
+    def wait(self):
+        with self.lock:
+            now = self.time.monotonic()
+            start = max(now, self.next_at)
+            self.next_at = start + self.interval
+        delay = start - self.time.monotonic()
+        if delay > 0:
+            self.time.sleep(delay)
+
+def _probe(ip, port, timeout, limiter):
+    import errno
+    limiter.wait()
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    try:
+        code = s.connect_ex((ip, port))
+    except OSError:
+        return None
+    finally:
+        s.close()
+    if code == 0:
+        return "open"
+    if code == errno.ECONNREFUSED:
+        return "refused"  # host answered: online, port closed
+    return None
+
+def quick_scan(subnets, concurrency=8, rate=10, timeout_ms=600):
+    """Gentle parallel discovery on authorised private subnets only.
+    TCP connect only: no login, no banner grab, no exploitation."""
+    import concurrent.futures, datetime as _dt
+    concurrency = max(1, min(32, int(concurrency)))
+    rate = max(1, min(50, int(rate)))
+    timeout = max(0.2, min(2.0, int(timeout_ms) / 1000.0))
+    valid, rejected, hosts = validate_subnets(subnets)
+    started = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    neighbours = neighbour_table()
+    limiter = _RateLimiter(rate)
+    responsive = {}
+    def discover(ip):
+        open_ports, alive = [], ip in neighbours
+        for port in DISCOVERY_PORTS:
+            r = _probe(ip, port, timeout, limiter)
+            if r == "open":
+                open_ports.append(port); alive = True
+            elif r == "refused":
+                alive = True
+        return ip, alive, open_ports
+    if hosts:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as ex:
+            for ip, alive, open_ports in ex.map(discover, hosts):
+                if alive:
+                    responsive[ip] = open_ports
+    def detail(ip):
+        open_ports = list(responsive.get(ip, []))
+        for port in QUICK_PORTS:
+            if port in open_ports or port in DISCOVERY_PORTS:
+                continue
+            if _probe(ip, port, timeout, limiter) == "open":
+                open_ports.append(port)
+        return ip, sorted(open_ports)
+    if responsive:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as ex:
+            for ip, open_ports in ex.map(detail, list(responsive)):
+                responsive[ip] = open_ports
+    now = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    rows = []
+    for ip in sorted(set(list(neighbours) + list(responsive)),
+                     key=lambda x: tuple(int(p) for p in x.split("."))):
+        if not any(_ip_in(ip, v) for v in valid):
+            continue  # neighbour outside authorised subnets: never report/probe
+        base = neighbours.get(ip, {})
+        rows.append({"id": "quick-" + ip, "ip": ip, "mac": base.get("mac", ""),
+                     "hostname": "", "openPorts": responsive.get(ip, []),
+                     "online": True, "lastSeenAt": now,
+                     "source": base.get("source", "quick-probe")})
+    return {"mode": "quick", "focusOnly": True, "readOnly": True, "complete": True,
+            "startedAt": started, "finishedAt": now,
+            "settings": {"concurrency": concurrency, "probesPerSec": rate,
+                         "timeoutMs": int(timeout * 1000)},
+            "rejected": rejected, "observed": len(rows)}, rows, valid
+
+def _ip_in(ip, cidr):
+    import ipaddress
+    try:
+        return ipaddress.ip_address(ip) in ipaddress.ip_network(cidr, strict=False)
+    except ValueError:
+        return False
+
+def parse_args(argv):
+    """Backward compatible: [output.json] [network-label] [--quick ...]."""
+    positional, opts = [], {"quick": False, "subnets": [], "concurrency": 8,
+                            "rate": 10, "timeout_ms": 600}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--quick":
+            opts["quick"] = True
+        elif a in ("--subnets", "--subnet") and i + 1 < len(argv):
+            i += 1; opts["subnets"] += [x for x in argv[i].replace(";", ",").split(",") if x.strip()]
+        elif a == "--concurrency" and i + 1 < len(argv):
+            i += 1; opts["concurrency"] = int(argv[i])
+        elif a == "--rate" and i + 1 < len(argv):
+            i += 1; opts["rate"] = int(argv[i])
+        elif a == "--timeout-ms" and i + 1 < len(argv):
+            i += 1; opts["timeout_ms"] = int(argv[i])
+        elif a.startswith("--subnets="):
+            opts["subnets"] += [x for x in a.split("=", 1)[1].split(",") if x.strip()]
+        else:
+            positional.append(a)
+        i += 1
+    return positional, opts
+
+
 def main():
-    out_file = sys.argv[1] if len(sys.argv) > 1 else "shieldposture-linux.json"
-    network_label = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("SHIELDPOSTURE_NETWORK", "")
+    positional, opts = parse_args(sys.argv[1:])
+    out_file = positional[0] if positional else "shieldposture-linux.json"
+    network_label = positional[1] if len(positional) > 1 else os.environ.get("SHIELDPOSTURE_NETWORK", "")
     osr = read_os_release()
     host = socket.gethostname()
     today = datetime.date.today().isoformat()
     result = {
-        "collector": "ShieldPostureHK collect_linux.py v1.6.1 (read-only)",
+        "collector": "ShieldPostureHK collect_linux.py v2.0.0 (read-only)",
         "collectorNetwork": network_label,
         "networkId": network_label if network_label.startswith("net-") else "",
         "networkName": "" if network_label.startswith("net-") else network_label,
@@ -268,6 +441,19 @@ def main():
             "notes": "kernel=" + platform.release() + "; uid=" + str(os.getuid() if hasattr(os, "getuid") else "?"),
         },
     }
+    if opts["quick"]:
+        if not opts["subnets"]:
+            print("Quick scan needs --subnets with authorised private CIDR(s), e.g. 192.168.1.0/24. Nothing probed.")
+            return 2
+        meta, rows, valid = quick_scan(opts["subnets"], opts["concurrency"],
+                                       opts["rate"], opts["timeout_ms"])
+        result["quickScan"] = meta
+        result["neighbours"] = rows
+        result["authorizedSubnets"] = valid
+        result["asset"]["online"] = True
+        result["asset"]["lastSeenAt"] = meta["finishedAt"]
+        print("Quick scan: %d device(s) observed, %d subnet(s) rejected." %
+              (len(rows), len(meta["rejected"])))
     with open(out_file, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
     print("Done. Wrote %s (read-only collection, nothing uploaded)." % out_file)
@@ -275,7 +461,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)
 
 # --- Optional authenticated check credential (non-authenticated is the default) ---
 # Most checks above need NO password. If your company later adds an authenticated

@@ -11,3 +11,8 @@
 
 ## 简体中文要点 / English key points
 本文件繁体中文为正本；核心原则：只读检测、修补先批准、资料只存本机/内网、永不卖广告、诚实标示未验事项。This document is authoritative in Traditional Chinese; core principles: read-only checks, approval before patching, data stays local/intranet, never any ads, unverified items labelled honestly. 界面本身繁/简/英三语齐全即时切换。The app UI itself is fully trilingual (Traditional/Simplified/English) with instant switching.
+
+## v2.0.0 快速掃描／紀錄界線
+- 快速掃描只探測用戶列明授權嘅私人網段；公開 IP 網段、過大網段（>1024 主機）拒絕唔探。速率上限（預設 10/秒、最高 50/秒）、並行上限 32、TCP connect 唯讀，唔登入、唔爆破、唔利用漏洞、唔踢 WiFi 用戶。
+- 掃描結果（IP/MAC/主機名/新設備/離線時間）屬敏感資料：本機/內網優先、匯出前警告、可遮蔽、AI 分析只送匿名彙總。
+- 紀錄中心：密碼、Key、token 永不入紀錄，寫入前自動清洗；匯出可遮蔽 IP/MAC/操作者；保留期可設定。

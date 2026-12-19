@@ -12,7 +12,7 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-VERSION = "1.9.0"
+VERSION = "2.0.0"
 DIST = ROOT / "dist"
 EXCLUDE_DIRS = {"dist", "screenshots", ".git", "__pycache__"}
 SECRET_RE = re.compile(
@@ -53,7 +53,7 @@ def main():
                     hits.append(f"{p.relative_to(ROOT)}: {m.group(0)[:12]}...")
     print("secret scan:", "CLEAN" if not hits else hits)
     ok &= not hits
-    # v1.9.0 quality: version consistency + no ads/trackers anywhere
+    # v2.0.0 quality: version consistency + no ads/trackers anywhere
     core_v = re.search(r"VERSION = '([0-9.]+)'", (ROOT / "js/core.js").read_text(encoding="utf-8")).group(1)
     vjson = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))["version"]
     sw_v = re.search(r"shieldposture-hk-v([0-9.]+)", (ROOT / "sw.js").read_text(encoding="utf-8")).group(1)
