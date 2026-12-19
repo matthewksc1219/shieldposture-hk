@@ -1,0 +1,12 @@
+# 收集器說明 Collectors
+
+三個唯讀收集器，喺你自己部機運行，產生 JSON 匯入 WebApp。**先睇腳本內容，先運行。** 唔改系統、唔上傳、唔需要管理員權限（部分項目冇權限會如實標 `null`＝唔知，唔估）。
+
+| 平台 | 指令 | 收集內容 |
+|---|---|---|
+| Windows | `powershell -ExecutionPolicy Bypass -File collectors\Collect-Windows.ps1` | OS 版本/build、最後更新日期提示、Defender 即時保護、防火牆三個 profile、BitLocker、本機聆聽埠、已安裝軟件數量（唔匯出名單） |
+| Linux | `python3 collectors/collect_linux.py` | 發行版/版本、kernel、聆聽埠（/proc）、防火牆提示（ufw/firewalld/nft/iptables）、ClamAV 存在提示、LUKS 加密提示、套件數量、更新提示（只讀本機快取，唔刷新唔安裝） |
+| macOS | `sh collectors/collect_macos.sh` | macOS 版本、FileVault、應用防火牆、聆聽埠 |
+
+取唔到/唔可靠嘅項目（備份、MFA、部分防毒狀態）標 `null`，喺 WebApp 手動補。JSON 入面有主機名同開放埠，屬敏感資料，匯入前先檢視，唔好隨便分享。
+Linux 收集器已喺 Ubuntu 24.04 實測；Windows/macOS 真機未驗（見 README 未驗事項）。

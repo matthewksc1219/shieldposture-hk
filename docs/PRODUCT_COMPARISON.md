@@ -1,0 +1,39 @@
+# 產品比較 Product Comparison（2026-12-19 核實，價格以官方頁為準，查唔到寫未核實）
+
+定位：守網安檢係**公司內部用、簡單易用嘅 Vulnerability Check（漏洞檢查/評估）**，唔係滲透測試，唔扮有商業掃描器嘅漏洞庫深度。
+
+## Vulnerability Assessment 角度（重點對手）
+| 產品 | 檢查深度 | 認證 vs 非認證掃描 | 報告 | 價格（核實） | 授權/部署 |
+|---|---|---|---|---|---|
+| Tenable Nessus | 插件庫深、合規範本、Web App（Expert） | 兩者皆可，認證掃描更準 | 專業報告 | Pro US$4,790/年、Expert US$6,790/年；Essentials 免費限非商業 5 IPs | 專有訂閱，本機掃描器 |
+| Greenbone/OpenVAS | 網絡/系統已知漏洞、合規審核；Enterprise Feed 更深 | 兩者皆可 | 報告+合規 | Community 免費；BASIC €2,524/年（<150 assets） | 核心 GPL，自架 |
+| Qualys VMDR | 資產發現、持續評估、CIS、TruRisk 優先 | Agent+感測器，認證為主 | SaaS dashboard | 按資產計價，公開金額未核實 | SaaS，數據上雲 |
+| Rapid7 InsightVM | 動態發現、Real Risk 評分、修復 SLA | Agent/掃描引擎 | Live dashboard | 按資產訂閱，公開金額未核實 | 雲平台 |
+| Wazuh 漏洞模組 | Agent 收集軟件清單比對 CVE、設定評估 CIS、SIEM/XDR | Agent 認證式收集 | Dashboard+合規 | 平台免費開源；Cloud 付費價未核實 | GPLv2/AGPLv3 按組件，自架 |
+| **守網安檢（我哋）** | 七類檢查（OS/軟件/設定/網絡/網站/雲端/備份），深度不及商業漏洞庫，誠實標示 | 非認證優先；認證檢查經本機收集器可選，密碼唔流出 | 簡單/專業/修補跟進三種，PDF/HTML/MD/JSON/CSV，遮蔽匯出 | 內部工具，唔賣廣告 | 本機/內網部署，資料唔上傳 |
+
+## 其他類別代表（逐項摘要）
+| 產品 | 類別 | 功能 | 易用/雙模式 | 不同人士 | 價格 | 平台/私隱 | 授權 |
+|---|---|---|---|---|---|---|---|
+| Zabbix | 監測 | Agent/SNMP 自動發現、告警、Proxy | Web UI，雙模式未核實 | 未核實 | 免費；支援 Silver US$325/月；Cloud US$50/月起 | 自架數據本地 | AGPLv3 |
+| PRTG | 監測 | Sensor 監測、自動發現 | 圖形介面 | 未核實 | 100 sensors 免費；500 US$200/月起 | Windows Core/Hosted | 專有 |
+| LibreNMS | 監測 | SNMP 發現、圖表、告警 | 需 Linux 架設 | 未核實 | 免費無上限 | 自架本地 | GPLv3 |
+| Netdata | 監測 | 每秒指標、ML 異常、零設定圖 | 入門易 | 未核實 | Agent 免費；Cloud 免費 5 nodes；Business US$7/node/月起 | 本地+Cloud 控制面 | Agent GPLv3+，UI NCUL1 |
+| Grafana+Prometheus | 監測 | 時序指標+視覺化告警 | 需 PromQL，專業 | 未核實 | 自架免費；Cloud Pro US$19/月起 | 自架/Cloud | Apache-2.0/AGPLv3 |
+| Datadog | SaaS 可觀測 | 基建/APM/網絡監測 | 開箱但計費複雜 | 未核實 | Infra Pro US$15/host/月起 | 遙測上雲 | 專有 SaaS |
+| SolarWinds NPM | 監測 | 網絡效能/路徑分析 | 精靈式發現 | 未核實 | Starts at US$2,829（週期未核實） | 自架 | 專有 |
+| Microsoft Defender | 端點+漏洞管理 | EDR、暴露/漏洞評估、修復追蹤 | M365 入口 | 未核實 | Suite US$12/用戶/月（需 M365 前置） | 雲 SaaS | 專有 |
+| Prowler | 雲 CSPM | 2,500+ 檢查、16 供應商、唯讀 | CLI+Local Server | 未核實 | 開源免費；Cloud US$79/帳戶/月起 | 自架本地/Cloud | Apache-2.0 |
+| Trivy | 容器掃描 | 映像/fs/repo CVE、IaC、機密、SBOM | CLI/CI | 未核實 | 免費開源 | 本機掃描 | Apache-2.0 |
+| Scout Suite | 雲審計 | 多雲設定審計 HTML 報告 | CLI | 未核實 | 免費開源（維護活躍度存疑） | 本機唯讀 | GPL-2.0 |
+| NinjaOne | MSP/RMM | 監測、自動修補、遠端、備份 | 雲 dashboard | 未核實 | 按裝置報價，金額未核實 | SaaS 上雲 | 專有 |
+| Atera | MSP/RMM | RMM、修補、AI Copilot | 雲平台 | 未核實 | IT 版 US$149/技術員/月起，裝置無限 | SaaS 上雲 | 專有 |
+| ManageEngine | 修補+監測 | Endpoint Central/OpManager | Web console | 教育/非牟利折扣（金額未核實） | 免費 25 裝置；Patch <US$1/endpoint/月起 | 自架/雲 | 專有 |
+
+## 我哋強項 / 缺口 / 定位
+- **強項**：一般+進階雙模式、紅黃綠燈簡單語言、術語解釋、廣東話朗讀、三語、公司內部部署零上傳、憑證唔流出、網絡/架構圖自動生成可手改、三種報告、員工私隱界線、唔賣廣告。核實所見 19 個對手全部未有證據提供雙模式/長者 SEN/繁中優先——真空位。
+- **缺口（排入優化批次）**：漏洞庫深度（靠官方來源匯入，唔及 Nessus/Greenbone 插件庫）、即時監測告警（唔及 Zabbix/Netdata）、認證掃描自動化、雲端 API 直連（現為清單+匯入）、多用戶協作/中央伺服器。
+- **定位**：家庭/小商戶/教會學校/中小企公司內部漏洞檢查第一步；專業 IT 可配合 Wazuh/Prowler/Trivy 等免費開源深化。
+
+## 若要買現成，邊類適合邊種場景
+家庭：Netdata/PRTG Freeware。 小商戶：PRTG/ManageEngine 免費起步+Defender（如用 M365）。 教會/學校：LibreNMS/Zabbix 自架免費。 中小企：Wazuh 自架+OpenVAS BASIC/Nessus，修補 Atera/NinjaOne。 專業 IT：Grafana+Prometheus、Trivy、Prowler、Datadog（預算充足）。

@@ -1,0 +1,173 @@
+#!/usr/bin/env node
+/* ShieldPosture HK tests — core logic, i18n alignment, privacy, scan orchestration. */
+'use strict';
+const SP = require('../js/core.js');
+const I18N = require('../js/i18n.js');
+let pass = 0, fail = 0;
+function ok(cond, name) { if (cond) { pass++; console.log('  ok - ' + name); } else { fail++; console.log('  FAIL - ' + name); } }
+function eq(a, b, name) { ok(a === b, name + ' (got ' + a + ', want ' + b + ')'); }
+
+const demo = SP.demoData();
+ok(demo.demo === true && demo.assets.every(a => a.demo), 'demo data labelled');
+ok(demo.vulns.every(v => v.demo && !/^CVE-/.test(v.id)), 'demo vulns not fake CVE');
+
+const score = SP.overallScore(demo);
+ok(score !== null && score >= 0 && score <= 100, 'overall score in range: ' + score);
+eq(SP.overallScore({ assets: [], vulns: [] }), null, 'empty score null');
+eq(SP.scoreBand(90), 'good', 'band good'); eq(SP.scoreBand(10), 'critical', 'band critical');
+
+const clean = { id: 'c1', name: 'clean', type: 'windows', checks: { updates: 'ok', firewall: true, antivirus: true, encryption: true, backup: true, openPorts: [443], eol: false } };
+eq(SP.assetScore(clean, []), 100, 'clean asset scores 100');
+const bad = { id: 'b1', name: 'bad', type: 'windows', checks: { updates: 'overdue', firewall: false, antivirus: false, encryption: false, backup: false, openPorts: [23, 3389], eol: true } };
+ok(SP.assetScore(bad, []) < 40, 'bad asset scores low');
+ok(SP.assetFindings(bad).some(f => f.code === 'risky_port_23'), 'risky port finding');
+eq(SP.topActions(demo, 3).length, 3, 'top3');
+
+const plan = SP.patchPlan(demo);
+eq(plan.length, 3, 'patch plan 3 batches');
+ok(plan[0].items.length > 0 && plan[0].items.every(i => i.command && i.approved === false), 'batch1 preview commands, not auto-approved');
+ok(plan.every(b => b.totalMins >= 0), 'batch totals');
+
+const collector = JSON.stringify({ collector: 'test', asset: { id: 'win-x', name: 'X', type: 'windows', os: 'Windows 11', checks: { updates: 'ok', firewall: true, openPorts: [445, 99999, -1] } } });
+const parsed = SP.parseCollectorJSON(collector);
+eq(parsed.assets.length, 1, 'collector parse');
+eq(JSON.stringify(parsed.assets[0].checks.openPorts), '[445]', 'invalid ports filtered');
+let threw = false; try { SP.parseCollectorJSON('{nope'); } catch (e) { threw = true; }
+ok(threw, 'invalid JSON throws for UI error');
+
+const csv = 'name,type,os,version,host,updates,firewall,antivirus,encryption,backup,mfa,openports,eol\n' +
+  'PC1,windows,Windows 11,23H2,PC1,pending,yes,yes,no,yes,,3389;443,no\n';
+const csvParsed = SP.parseCSV(csv);
+eq(csvParsed.assets.length, 1, 'csv parse');
+eq(csvParsed.assets[0].checks.encryption, false, 'csv bool');
+eq(JSON.stringify(csvParsed.assets[0].checks.openPorts), '[3389,443]', 'csv ports');
+
+const withSecrets = { assets: demo.assets, vulns: demo.vulns, apiKey: 'sk-secret', nested: { token: 'abc', keep: 1 } };
+const exported = SP.exportState(withSecrets);
+ok(!JSON.stringify(exported).includes('sk-secret') && !JSON.stringify(exported).includes('abc'), 'export strips keys');
+eq(SP.stripSecrets(withSecrets).nested.keep, 1, 'strip keeps safe fields');
+
+const anon = SP.anonymizedSummary(demo);
+ok(!JSON.stringify(anon).includes('192.168') && !JSON.stringify(anon).includes('OFFICE'), 'anonymous summary has no host/IP');
+ok(anon.kevCount === 1, 'anon kev count');
+const local = SP.localAnalysis(demo);
+ok(local.tipKeys.includes('tip_kev') && local.tipKeys.includes('tip_mfa'), 'local analysis tips');
+ok(SP.localAnalysis({ assets: [], vulns: [] }).tipKeys.includes('tip_empty'), 'local analysis empty');
+
+eq(SP.guessProvider('sk-ant-xyz'), 'anthropic', 'guess anthropic');
+eq(SP.guessProvider('gsk_xyz'), 'groq', 'guess groq');
+eq(SP.guessProvider('sk-or-xyz'), 'openrouter', 'guess openrouter');
+eq(SP.guessProvider('hello'), '', 'guess unknown empty');
+ok(SP.AI_PROVIDERS.filter(p => p.kind === 'local').length >= 4, 'local AI providers listed');
+ok(SP.CLOUD_CHECKS.length === 5, 'cloud checklists 5 providers');
+
+/* one-click full scan */
+const steps = SP.scanPlan(demo);
+eq(steps.length, 7, 'scan plan 7 categories');
+ok(steps.find(s => s.category === 'macos').status === 'uncovered', 'missing category uncovered, not faked');
+ok(steps.find(s => s.category === 'windows').status === 'ready', 'present category ready');
+ok(steps.find(s => s.category === 'vulnmatch').status === 'ready', 'vulnmatch ready with data');
+eq(SP.scanPlan({ assets: [], vulns: [] }).filter(s => s.status === 'uncovered').length, 6, 'empty state mostly uncovered (cloud checklist ready)');
+eq(SP.scanPlan(demo, { scope: ['windows', 'vulnmatch'] }).length, 2, 'custom scope');
+
+const sum = SP.summarizeScan(demo);
+eq(sum.total, SP.allFindings(demo).length, 'summary total matches findings');
+eq(sum.counts.critical + sum.counts.high + sum.counts.medium + sum.counts.low, sum.total, 'summary counts add up');
+ok(sum.top.length === 5 && sum.top.every(f => f.command && typeof f.reboot === 'boolean'), 'summary top5 with fix+reboot');
+ok(sum.top.some(f => f.reboot === true), 'some fixes need reboot');
+
+const unc = SP.uncoveredList(demo, {});
+ok(unc.some(u => u.category === 'macos' && u.how === 'run_collector'), 'uncovered macos with how-to');
+ok(unc.some(u => u.category === 'cloud' && u.reason === 'cloud_incomplete'), 'uncovered cloud incomplete');
+const uncDone = SP.uncoveredList(demo, Object.fromEntries(
+  SP.CLOUD_CHECKS.flatMap(g => g.items.map(i => [g.id + ':' + i, true]))));
+ok(!uncDone.some(u => u.category === 'cloud'), 'cloud covered when checklist done');
+
+const diff = SP.diffScans(['a:1:', 'b:2:'], ['b:2:', 'c:3:']);
+eq(JSON.stringify(diff.newItems), '["c:3:"]', 'diff new');
+eq(JSON.stringify(diff.fixedItems), '["a:1:"]', 'diff fixed');
+eq(JSON.stringify(diff.persistentItems), '["b:2:"]', 'diff persistent');
+
+
+/* report generation */
+const repSimple = SP.reportData(demo, 'simple', {});
+ok(repSimple.demo === true && repSimple.top.length === 5, 'simple report demo+top5');
+const repPro = SP.reportData(demo, 'pro', { mask: true });
+ok(repPro.assets.length === demo.assets.length && repPro.vulns.length === 3, 'pro report assets+vulns');
+ok(!JSON.stringify(repPro).includes('192.168.1.1') && !JSON.stringify(repPro).includes('OFFICE-PC01'), 'masked report hides IP/host');
+eq(SP.maskValue('192.168.1.1'), '192.168.*.*', 'mask IP');
+const repFollow = SP.reportData(Object.assign({}, demo, { scanHistory: [
+  { date: '2026-12-18', score: 60, counts: {critical:1,high:1,medium:1,low:0}, signatures: ['a:1:'] },
+  { date: '2026-12-19', score: 72, counts: {critical:0,high:1,medium:1,low:0}, signatures: ['b:2:'] }] }), 'followup', {});
+ok(repFollow.diff.fixedItems.length === 1 && repFollow.batches.length === 3, 'followup diff+batches');
+const repSecret = SP.reportData(Object.assign({}, demo, { apiKey: 'sk-should-not-appear' }), 'pro', {});
+ok(!JSON.stringify(repSecret).includes('sk-should-not-appear'), 'report strips keys');
+const rows = SP.vulnCsvRows(demo, {});
+ok(rows[0][0] === 'id' && rows.length > 10 && rows.some(r => r[0] === 'DEMO-2026-001' && r[4] === 'yes'), 'vuln CSV content');
+ok(!JSON.stringify(SP.vulnCsvRows(demo, { mask: true })).includes('OFFICE'), 'vuln CSV masked');
+
+/* vulnerability check categories */
+const groups = SP.categorizedFindings(demo);
+eq(Object.keys(groups).length, 7, 'vc 7 categories');
+ok(groups.os.length > 0 && groups.network.length > 0 && groups.backup.length > 0, 'vc categories populated');
+eq(SP.VULN_CATEGORIES.length, 7, 'vc category defs');
+const marked = SP.categorizedFindings(Object.assign({}, demo,
+  { riskMarks: { 'eol_os:demo-oldwin:': { status: 'accept', reason: 'test', date: '2026-12-19' } } }));
+ok(marked.os.some(f => f.mark === 'accept' && f.markReason === 'test'), 'risk mark recorded');
+
+
+/* company-internal: roles, assignment, credential safety */
+eq(JSON.stringify(SP.roleTabs('boss', 'general')), JSON.stringify(['home','scan','network','report','help']), 'boss tabs');
+ok(!SP.roleTabs('staff', 'advanced').includes('cloud'), 'staff no cloud tab');
+ok(SP.roleTabs('admin', 'advanced').includes('vulns'), 'admin advanced tabs');
+eq(SP.assignmentStatus({ status: 'open', due: '2020-01-01' }, '2026-12-19'), 'overdue', 'assignment overdue');
+eq(SP.assignmentStatus({ status: 'done', due: '2020-01-01' }, '2026-12-19'), 'done', 'done not overdue');
+const SECRET = 'TEST-PASSWORD-DO-NOT-LEAK-123';
+const dirty = Object.assign({}, demo, { password: SECRET, agents: [{ provider: 'x', key: SECRET }],
+  nested: { token: SECRET, credential: SECRET } });
+ok(!JSON.stringify(SP.exportState(dirty)).includes(SECRET), 'export has no test password');
+ok(!JSON.stringify(SP.reportData(dirty, 'pro', {})).includes(SECRET), 'report has no test password');
+ok(!JSON.stringify(SP.reportData(dirty, 'followup', {})).includes(SECRET), 'followup report has no test password');
+ok(!JSON.stringify(SP.anonymizedSummary(dirty)).includes(SECRET), 'AI summary has no credential');
+ok(!/password|token|credential|key/i.test(Object.keys(SP.anonymizedSummary(dirty)).join(',')), 'AI summary no credential fields');
+ok(!JSON.stringify(SP.vulnCsvRows(dirty, {})).includes(SECRET), 'CSV has no test password');
+const fs = require('fs');
+ok(fs.existsSync(__dirname + '/../docs/EMPLOYEE_NOTICE.md'), 'employee notice template exists');
+ok(fs.existsSync(__dirname + '/../docs/STAFF_ONE_PAGER.md'), 'staff one-pager exists');
+ok(fs.existsSync(__dirname + '/../docs/INTERNAL_DEPLOYMENT.md'), 'internal deployment guide exists');
+const appSrc = fs.readFileSync(__dirname + '/../js/app.js', 'utf8');
+ok(appSrc.includes('delete a.key'), 'keys stripped before localStorage save');
+ok(appSrc.includes('showAd = false'), 'no ads in internal tool');
+
+
+/* diagrams */
+const diag = SP.buildDiagram(demo, 'network');
+ok(diag.nodes.length >= 8 && diag.edges.some(e => e.inferred), 'network diagram generated with inferred edges');
+ok(diag.nodes.some(n => n.health === 'red' || n.health === 'yellow'), 'diagram health lights');
+const arch = SP.buildDiagram(demo, 'arch');
+ok(arch.nodes.some(n => n.id === 'internet') && arch.nodes.some(n => n.id === 'backup'), 'arch diagram layers');
+const manual = JSON.parse(JSON.stringify(diag));
+const target = manual.nodes.find(n => n.assetId === 'demo-win');
+target.x = 111; target.y = 222; target.label = 'My PC'; target.manual = true;
+manual.nodes.push({ id: 'manual-1', label: 'Printer', type: 'printer', x: 10, y: 10, manual: true });
+manual.edges.push({ from: 'manual-1', to: 'n-demo-win', inferred: false, manual: true });
+const merged = SP.mergeDiagram(manual, SP.buildDiagram(demo, 'network'));
+const kept = merged.diagram.nodes.find(n => n.assetId === 'demo-win');
+ok(kept.x === 111 && kept.label === 'My PC', 'merge preserves manual position/name');
+ok(merged.diagram.nodes.some(n => n.id === 'manual-1'), 'merge keeps manual node');
+ok(merged.diagram.edges.some(e => e.manual), 'merge keeps manual edge');
+ok(merged.conflicts.length >= 1, 'merge lists conflicts');
+const shrunk = SP.mergeDiagram(diag, SP.buildDiagram({ assets: [], vulns: [] }, 'network'));
+ok(shrunk.missing.length > 0 && shrunk.diagram.nodes.some(n => n.missing), 'missing devices flagged');
+const laid = SP.autoLayout(diag);
+ok(laid.nodes.every(n => typeof n.x === 'number' && typeof n.y === 'number'), 'auto layout positions');
+
+/* i18n alignment */
+const langs = I18N.LANGS;
+const keySets = langs.map(l => Object.keys(I18N.STR[l]).sort().join('|'));
+ok(keySets[0] === keySets[1] && keySets[1] === keySets[2], 'i18n keys aligned x3 (' + Object.keys(I18N.STR['zh-Hant']).length + ' keys)');
+ok(langs.every(l => Object.values(I18N.STR[l]).every(v => typeof v === 'string' && v.length > 0)), 'i18n no empty strings');
+ok(!!I18N.STR['zh-Hant'].scan_big_btn, 'scan big button string');
+
+console.log('\n' + pass + ' passed, ' + fail + ' failed');
+process.exit(fail ? 1 : 0);
