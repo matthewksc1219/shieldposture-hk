@@ -16,6 +16,9 @@
 ## 節奏建議
 每日睇 KEV 新增（5 分鐘）；每週全掃一次；每月全盤覆檢+備份還原測試。
 
+## 營運跟進、VLAN、虛擬化（v1.5.0）
+入「營運跟進」：先揀排程三檔（慳流量/平衡/即時），再睇 VLAN 未覆蓋同虛擬化宿主機/VM 提示；進階可逐項調時間速率（夾到官方上限）、匯入情報/掃描報告/軟件清單/虛擬化清單、批量指派、生成每週摘要（確認先送）。VLAN/虛擬化詳見 docs/VLAN_VIRTUALIZATION.md，漏洞來源見 docs/VULN_SOURCES.md。語言繁/簡/英即時切換記住選擇，報告語言可獨立揀。
+
 ## 简体摘要
 一般模式：授权确认→按大按钮「一次过扫描所有漏洞」→看总结与未覆盖清单→生成修补计划→备份、批准、自行修补、覆检。进阶模式可自选范围/深度、看历史对比、云端清单、AI 设置与报告导出。
 
@@ -43,3 +46,10 @@ General mode: authorisation check → tap "Scan all vulnerabilities at once" →
 禮堂、辦公室、活動室、接待處、伺服器房；永不賣廣告。
 ### 向管理層交代
 簡單版報告有「畀管理層/董事會/資助方嘅摘要」：目前風險、已修/已批准、未修、需要資源（時間估算），唔誇大合規，唔代表通過任何認證/審計。
+
+## 綜合評分、定時檢測與智能提醒（v1.5.0）
+- 首頁顯示綜合安全分（0–100）、等級、一句解讀同最弱 3 項；營運跟進頁睇九分項、權重、扣分原因、信心、趨勢、加分預覽同房間/VLAN/宿主機/設備分。覆蓋率低會標示「資料未齊，分數僅供參考」。評分唔係認證、唔保證安全。
+- 定時檢測喺營運跟進頁揀範圍（全部/房間/VLAN/虛擬化/雲端）；中央版按排程建 job 等收集器領取，單機版開程式時提醒一鍵檢測，瀏覽器關閉唔會背景檢測。漏檢會紅燈。
+- 智能 pop-up 只彈重要事項，可喺營運跟進頁設定類別、安靜時段、稍後間隔、每日上限同低刺激鈴鐺模式；右上角鈴鐺可重睇。永不彈廣告。
+- 简体要点：综合评分九分项、权重公开、信心标注；定时检测中央版无人值守、单机版不后台检测；智能提醒合并去重、安静时段、铃铛中心、永不弹广告。
+- English: transparent 0–100 composite with nine categories, public weights, itemised deductions, confidence, trend and gain preview; scheduled detection via central jobs/collectors or standalone reminder; smart pop-ups merged/de-duplicated with quiet hours, snooze, daily cap, bell centre, never advertising.

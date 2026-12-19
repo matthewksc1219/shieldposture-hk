@@ -23,6 +23,7 @@
       <button id="modeGeneral" type="button"></button>
       <button id="modeAdvanced" type="button"></button>
     </div>
+    <button id="bellBtn" class="btn bell" type="button" aria-label="notifications">🔔 <span id="bellCount">0</span></button>
     <label class="langwrap"><span id="langLabel"></span>
       <select id="langSel" aria-label="language">
         <option value="zh-Hant">繁體中文</option>
@@ -38,6 +39,8 @@
   <p id="msg" class="msg" role="status" aria-live="polite"></p>
   <section id="view"></section>
 </main>
+<div id="bellCentre" class="bell-centre" hidden></div>
+<div id="popupArea" aria-live="polite"></div>
 <footer><p id="footerNote"></p></footer>
 
 <div id="consentModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="consentTitle" hidden>

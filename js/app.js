@@ -9,18 +9,43 @@
     assets: [], vulns: [], history: [], cloudDone: {}, patchApproved: {}, agents: [],
     scanHistory: [], riskMarks: {}, rooms: [], roomBoxSizes: {}, orgType: 'company', role: 'admin', wizardDone: false, assignments: {}, diagrams: {}, diagramVersions: [], reportKind: 'simple', reportMask: false, reportLang: null, scanSchedule: 'weekly', scanScope: null, scanDepth: 'full',
     settings: { font: 'normal', contrast: false, motion: false, focus: false } };
-  if (params.get('demo') === '1') { var d = SP.demoData(state.orgType); state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || []; state.wifi = d.wifi; state.intelMeta = d.intelMeta; state.cloudSnapshots = d.cloudSnapshots; state.diagrams = {}; state.demo = true; state.consent = true; state.wizardDone = true; }
+  if (params.get('demo') === '1') { var d = SP.demoData(state.orgType); state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || []; state.wifi = d.wifi; state.intelMeta = d.intelMeta; state.cloudSnapshots = d.cloudSnapshots; state.vlans = d.vlans || []; state.vlanRules = d.vlanRules || []; state.domains = d.domains || []; state.software = d.software || []; state.shadowIt = d.shadowIt || []; state.diagrams = {}; state.demo = true; state.consent = true; state.wizardDone = true; }
   state.rooms = state.rooms || []; state.wifi = state.wifi || { aps: [] }; state.intelMeta = state.intelMeta || null; state.intelHandled = state.intelHandled || {}; state.cloudSnapshots = state.cloudSnapshots || []; state.updateFlowDone = state.updateFlowDone || {}; state.roomBoxSizes = state.roomBoxSizes || {}; state.orgType = state.orgType || 'company'; state.tutorialDone = state.tutorialDone || {}; state.guardDone = state.guardDone || {}; state.backupSchedules = state.backupSchedules || []; state.accounts = state.accounts || []; state.vendors = state.vendors || []; state.incidents = state.incidents || []; state.todoMeta = state.todoMeta || {}; state.backupInfo = state.backupInfo || {};
+  SP.ensureSync(state);
+  state.vlans = state.vlans || []; state.vlanRules = state.vlanRules || [];
+  state.domains = state.domains || []; state.software = state.software || [];
+  state.shadowIt = state.shadowIt || []; state.slaDays = state.slaDays || {};
+  state.intelSources = state.intelSources || {};
+  state.scheduleSettings = SP.clampScheduleSettings(state.scheduleSettings || SP.defaultScheduleSettings(state.orgType));
+  SP.ensureScheduledScan(state); SP.ensurePopup(state); state.scoreWeights = state.scoreWeights || {};
+  if (!state.sync.deviceTypeSet) { state.sync.deviceType = SP.deviceKind(navigator.userAgent, window.innerWidth, 'ontouchstart' in window); }
+  if (!state.sync.serverUrl && location.protocol.indexOf('http') === 0) state.sync.serverUrl = location.origin;
   var tab = params.get('tab') || 'home', vulnFilter = 'all', aiResult = '';
   var scan = null; /* {steps, idx, paused, cancelled, timer, summary} */
 
   function load() { try { return JSON.parse(localStorage.getItem(LS)); } catch (e) { return null; } }
+  var lastDataHash = null, suppressQueue = false, syncTimer = null;
+  function dataHash() {
+    try { return JSON.stringify(SP.relayPackage(state)); } catch (e) { return ''; }
+  }
   function save() {
+    /* v1.4.0: in central mode, real data changes queue for sync (offline-safe). */
+    if (!suppressQueue && state.sync && state.sync.mode === 'central') {
+      var h = dataHash();
+      if (lastDataHash !== null && h !== lastDataHash) { SP.queueChange(state, 'edit'); scheduleSync(); }
+      lastDataHash = h;
+    }
     var copy = JSON.parse(JSON.stringify(state));
     /* Keys: session-only by default — never persist API keys to localStorage. */
     (copy.agents || []).forEach(function (a) { delete a.key; });
     try { localStorage.setItem(LS, JSON.stringify(copy)); } catch (e) {}
   }
+  function scheduleSync() {
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () { pushSync(false); }, 2500);
+  }
+  window.addEventListener('online', function () { if (state.sync.queue.length) pushSync(false); render(); });
+  window.addEventListener('offline', function () { render(); });
   function t(k) { return (I18N.STR[state.lang] && I18N.STR[state.lang][k]) || I18N.STR['zh-Hant'][k] || k; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -100,7 +125,7 @@
       }));
       if (wizHow === 'demo' && !state.assets.length) {
         var d = SP.demoData(wizOrg); state.assets = d.assets; state.vulns = d.vulns;
-        state.rooms = d.rooms || state.rooms; state.diagrams = {}; state.demo = true;
+        state.rooms = d.rooms || state.rooms; state.vlans = d.vlans || []; state.vlanRules = d.vlanRules || []; state.domains = d.domains || []; state.software = d.software || []; state.shadowIt = d.shadowIt || []; state.diagrams = {}; state.demo = true;
       }
       save(); render(); startScan();
     });
@@ -129,7 +154,7 @@
     $('demoBanner').textContent = t('demo_banner');
     var s = state.settings;
     document.body.className = 'font-' + s.font + (s.contrast ? ' contrast' : '') + (s.motion ? ' reduce-motion' : '');
-    renderWizard();
+    renderWizard(); renderBellPopup();
     /* consent */
     $('consentModal').hidden = !!state.consent;
     if (!state.consent) {
@@ -142,19 +167,83 @@
     }
   }
 
+  var bellOpen = false, popupShownKey = '', popupSessionSuppressed = false;
+  function renderBellPopup() {
+    var btn = $('bellBtn'), centre = $('bellCentre'), area = $('popupArea');
+    if (!btn || !centre || !area) return;
+    SP.ensurePopup(state);
+    var decision = SP.popupDecision(state);
+    $('bellCount').textContent = decision.bell.length;
+    btn.setAttribute('aria-label', t('popup_bell') + ' ' + decision.bell.length);
+    btn.onclick = function () { bellOpen = !bellOpen; renderBellPopup(); };
+    centre.hidden = !bellOpen;
+    if (bellOpen) {
+      centre.innerHTML = '<div class="card"><h2>🔔 ' + esc(t('popup_bell')) + '</h2>' +
+        (decision.bell.length ? decision.bell.map(function (c) {
+          return '<div class="action ' + c.severity + '"><h3>' + esc(t(c.titleKey)) +
+            ' (' + c.count + ')</h3><p>' + esc(t(c.reasonKey)) + '</p>' +
+            '<button class="btn primary" data-bell-go="' + esc(c.tab) + '" data-bell-key="' + esc(c.key) +
+            '" type="button">' + esc(t('popup_handle')) + '</button></div>';
+        }).join('') : '<p>' + esc(t('popup_none')) + '</p>') + '</div>';
+      Array.prototype.forEach.call(centre.querySelectorAll('[data-bell-go]'), function (b) {
+        b.addEventListener('click', function () {
+          SP.markPopup(state, b.getAttribute('data-bell-key'), 'handled');
+          bellOpen = false; tab = b.getAttribute('data-bell-go'); render();
+        });
+      });
+    }
+    if (!state.consent || popupSessionSuppressed || !decision.show.length) { area.innerHTML = ''; popupShownKey = ''; return; }
+    var c = decision.show[0];
+    if (popupShownKey !== c.key) {
+      popupShownKey = c.key;
+      SP.markPopup(state, c.key, 'shown'); save();
+    }
+    area.innerHTML = '<div class="smart-popup" role="alertdialog" aria-labelledby="popupTitle">' +
+      '<h2 id="popupTitle">' + esc(t(c.titleKey)) + ' (' + c.count + ')</h2><p>' + esc(t(c.reasonKey)) + '</p>' +
+      '<div class="popup-actions"><button class="btn primary big" id="popupHandle" type="button">' +
+      esc(t('popup_handle')) + '</button><button class="btn big" id="popupSnoozeBtn" type="button">' +
+      esc(t('popup_snooze')) + '</button></div></div>';
+    $('popupHandle').addEventListener('click', function () {
+      SP.markPopup(state, c.key, 'handled'); popupShownKey = ''; tab = c.tab; render();
+    });
+    $('popupSnoozeBtn').addEventListener('click', function () {
+      SP.markPopup(state, c.key, 'snooze'); popupShownKey = ''; popupSessionSuppressed = true; save(); renderBellPopup();
+    });
+  }
+  function scoreBar(score) {
+    var v = score === null ? 0 : Math.max(0, Math.min(100, score));
+    return '<span class="scorebar" aria-hidden="true"><span style="width:' + v + '%"></span></span>';
+  }
   function scoreCard() {
-    var score = SP.overallScore(state);
-    var band = SP.scoreBand(score);
+    var sc = SP.securityScore(state);
     var findings = SP.allFindings(state);
     var kev = state.vulns.filter(function (v) { return v.kev; }).length;
-    return '<div class="card"><h2>' + esc(t('step2')) + '</h2><div class="scorewrap">' +
-      '<div><div class="score ' + band + '">' + (score === null ? '—' : score) + '</div>' +
-      '<div>' + esc(t('score_label')) + '：<strong>' + esc(t('score_' + band)) + '</strong></div></div>' +
+    var weakest = sc.weakest.map(function (c) {
+      return '<div class="stat"><b>' + (c.score === null ? '—' : c.score) + '</b>' +
+        esc(t('score_cat_' + c.id)) + scoreBar(c.score) + '</div>';
+    }).join('');
+    var detail = '';
+    if (state.mode === 'advanced') {
+      detail = '<h3>' + esc(t('score_categories')) + '</h3><div class="stats">' +
+        sc.categoryOrder.map(function (id) {
+          var c = sc.categories[id];
+          return '<div class="stat"><b>' + (c.score === null ? '—' : c.score) + '</b>' +
+            esc(t('score_cat_' + id)) + '<br><span class="muted">' + esc(t('score_weight')) +
+            ' ' + c.weight + '%</span>' + scoreBar(c.score) + '</div>';
+        }).join('') + '</div>';
+    }
+    return '<div class="card"><h2>' + esc(t('score_title')) + '</h2><div class="scorewrap">' +
+      '<div><div class="score ' + sc.grade + '">' + (sc.score === null ? '—' : sc.score) + '</div>' +
+      '<div>' + esc(t('score_grade')) + '：<strong>' + esc(t('score_grade_' + sc.grade)) + '</strong></div></div>' +
+      '<div><p><strong>' + esc(t(sc.interpretationKey)) + '</strong></p>' +
+      '<p>' + esc(t('score_confidence')) + '：' + esc(t('score_confidence_' + sc.confidence.level)) +
+      ' (' + sc.confidence.score + ') · ' + esc(t(sc.confidence.noteKey)) + '</p>' +
       '<div class="stats">' +
       '<div class="stat"><b>' + state.assets.length + '</b>' + esc(t('assets_count')) + '</div>' +
       '<div class="stat"><b>' + findings.length + '</b>' + esc(t('findings_count')) + '</div>' +
-      '<div class="stat"><b>' + kev + '</b>' + esc(t('kev_count')) + '</div></div></div>' +
-      '<p class="muted">' + esc(t('score_how')) + '</p>' +
+      '<div class="stat"><b>' + kev + '</b>' + esc(t('kev_count')) + '</div></div></div></div>' +
+      '<h3>' + esc(t('score_weakest')) + '</h3><div class="stats">' + weakest + '</div>' + detail +
+      '<p class="muted">' + esc(t('score_method_note')) + '</p>' +
       '<button class="btn" id="readBtn" type="button">' + esc(t('set_read')) + '</button></div>';
   }
 
@@ -254,15 +343,20 @@
       scoreCard() + todoCard(5) + advisorCard() + intelCard() + trafficCard() + top3Card() + glossaryCard();
   }
 
-  function assetTable(showHost) {
-    if (!state.assets.length) return '<p>' + esc(t('empty_assets')) + '</p>';
-    var rows = state.assets.map(function (a) {
+  var assetQuery = '', assetPage = 1;
+  function assetTable(showHost, items) {
+    var list = items || state.assets;
+    if (!list.length) return '<p>' + esc(t('empty_assets')) + '</p>';
+    var rows = list.map(function (a) {
       var sc = Math.round(SP.assetScore(a, state.vulns));
       var rm = SP.roomById(state, SP.assetRoomId(state, a));
       return '<tr><td><input type="checkbox" data-asset-sel="' + esc(a.id) + '" aria-label="' + esc(t('room_select_assets')) + '"></td><td>' + esc(a.name) + (a.demo ? ' <span class="tag demo">' + esc(t('demo_tag')) + '</span>' : '') + '</td>' +
         '<td>' + esc(t('type_' + a.type)) + '</td><td>' + esc(a.os) + ' ' + esc(a.version) + '</td>' +
         (showHost ? '<td>' + esc(a.host) + '</td>' : '') +
-        '<td>' + sc + '</td><td>' + esc(rm ? ((rm.site ? rm.site + ' · ' : '') + (rm.floor ? rm.floor + ' · ' : '') + rm.name) : t('room_unassigned')) + '</td><td>' + esc(a.lastSeen) + '</td>' +
+        '<td>' + sc + '</td><td>' + esc(rm ? ((rm.site ? rm.site + ' · ' : '') + (rm.floor ? rm.floor + ' · ' : '') + rm.name) : t('room_unassigned')) +
+        (a.vlanId ? '<br>VLAN ' + esc(a.vlanId) + ' ' + esc(a.vlanName || '') : '') +
+        (a.hostId ? '<br>' + esc(t('virt_host')) + ': ' + esc((assetById(a.hostId) || {}).name || a.hostId) : '') +
+        '</td><td>' + esc(a.lastSeen) + '</td>' +
         '<td><button class="btn" data-del="' + esc(a.id) + '" type="button">' + esc(t('btn_delete')) + '</button></td></tr>';
     }).join('');
     return '<div class="tablewrap"><table><thead><tr><th>' + esc(t('room_select_assets')) + '</th><th>' + esc(t('col_name')) + '</th><th>' + esc(t('col_type')) +
@@ -410,20 +504,26 @@
   }
   function viewAssets() {
     var unassigned = state.assets.filter(function (a) { return !SP.assetRoomId(state, a); }).length;
+    var found = SP.searchAssets(state, assetQuery, assetPage, 20); assetPage = found.page;
     return '<div class="card"><h2>' + esc(t('tab_assets')) + '</h2>' +
+      '<div class="field"><label>' + esc(t('ops_search')) + '</label>' +
+      '<input type="search" id="assetSearch" value="' + esc(assetQuery) + '" placeholder="' + esc(t('ops_search_ph')) + '"></div>' +
+      '<p class="muted">' + esc(t('ops_total')) + ': ' + found.total + ' · ' + esc(t('ops_page')) + ' ' + found.page + '/' + found.pages + '</p>' +
+      '<button class="btn" id="assetPrev" type="button"' + (found.page <= 1 ? ' disabled' : '') + '>' + esc(t('ops_prev')) + '</button>' +
+      '<button class="btn" id="assetNext" type="button"' + (found.page >= found.pages ? ' disabled' : '') + '>' + esc(t('ops_next')) + '</button>' +
       (unassigned ? '<p class="banner">' + esc(t('room_unassigned')) + '：' + unassigned + ' — ' + esc(t('room_unassigned_hint')) + '</p>' : '') +
       '<button class="btn primary" id="addBtn" type="button">' + esc(t('btn_add_asset')) + '</button>' +
       '<button class="btn" id="importBtn" type="button">' + esc(t('btn_import')) + '</button>' +
       '<div class="field"><label>' + esc(t('room_assign_selected')) + '</label>' +
       '<select id="bulkRoomSel">' + roomOptions('') + '</select></div>' +
       '<button class="btn primary" id="bulkAssignBtn" type="button">' + esc(t('room_assign')) + '</button>' +
-      assetTable(state.mode === 'advanced') + '</div>';
+      assetTable(state.mode === 'advanced', found.items) + '</div>';
   }
 
   function viewVulns() {
-    var list = state.vulns.filter(function (v) {
+    var list = SP.sortByRisk(state.vulns.filter(function (v) {
       return vulnFilter === 'all' || SP.vulnSeverity(v) === vulnFilter;
-    });
+    }));
     var opts = ['all', 'critical', 'high', 'medium', 'low'].map(function (k) {
       return '<option value="' + k + '"' + (vulnFilter === k ? ' selected' : '') + '>' +
         esc(k === 'all' ? t('filter_all') : t('sev_' + k)) + '</option>';
@@ -432,10 +532,12 @@
       var names = (v.assetIds || []).map(function (id) { var a = assetById(id); return a ? a.name : id; }).join('、');
       return '<tr><td>' + esc(v.id) + (v.demo ? ' <span class="tag demo">' + esc(t('demo_tag')) + '</span>' : '') +
         '<br>' + esc(v.title) + '</td><td>' + v.cvss + '</td>' +
+        '<td>' + (v.epss == null ? '—' : Math.round(v.epss * 1000) / 10 + '%') + '</td>' +
         '<td>' + (v.kev ? '<span class="tag critical">' + esc(t('kev_yes')) + '</span>' : '—') + '</td>' +
+        '<td>' + SP.findingConfidence({ code: 'vuln', source: v.source, kev: v.kev }, assetById((v.assetIds || [])[0])).score + '</td>' +
         '<td>' + esc(names) + '</td><td>' + esc(v.fix) +
         (v.url ? '<br><a href="' + esc(v.url) + '" target="_blank" rel="noopener noreferrer">' + esc(v.url) + '</a>' : '') +
-        '</td><td>' + esc(v.source) + '<br>' + esc(v.date) + '</td></tr>';
+        '</td><td>' + esc((v.sources || [v.source]).join(' + ')) + '<br>' + esc(v.date) + '</td></tr>';
     }).join('');
     var groups = SP.categorizedFindings(state);
     var catHtml = '<div class="card"><h2>' + esc(t('vc_title')) + '</h2><p class="muted">' + esc(t('vc_desc')) + '</p>' +
@@ -460,10 +562,10 @@
               '</div>';
           }).join('') : '<p class="muted">' + esc(t('vc_none')) + '</p>') + '</details>';
       }).join('') + '</div>';
-    return catHtml + '<div class="card"><h2>' + esc(t('vuln_title')) + '</h2><p class="muted">' + esc(t('vuln_desc')) + '</p>' +
+    return catHtml + '<div class="card"><h2>' + esc(t('vuln_title')) + '</h2><p class="muted">' + esc(t('vuln_desc')) + ' ' + esc(t('intel_sorted')) + '</p>' +
       '<label>' + esc(t('filter_sev')) + ' <select id="vulnFilter">' + opts + '</select></label>' +
       (list.length ? '<div class="tablewrap"><table><thead><tr><th>' + esc(t('col_vuln')) + '</th><th>' + esc(t('col_cvss')) +
-        '</th><th>' + esc(t('col_kev')) + '</th><th>' + esc(t('col_affected')) + '</th><th>' + esc(t('col_fix')) +
+        '</th><th>' + esc(t('intel_epss')) + '</th><th>' + esc(t('col_kev')) + '</th><th>' + esc(t('intel_confidence')) + '</th><th>' + esc(t('col_affected')) + '</th><th>' + esc(t('col_fix')) +
         '</th><th>' + esc(t('col_source')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
         : '<p>' + esc(t('empty_vulns')) + '</p>') + '</div>';
   }
@@ -513,7 +615,7 @@
 
 
   var diagKind = 'network', diagSel = null, diagZoom = 1, diagEdgeFrom = null;
-  var diagFilter = { mode: 'all', roomId: '', floor: '', site: '' };
+  var diagFilter = { mode: 'all', roomId: '', floor: '', site: '', vlanId: '' };
   var diagUndo = [], diagRedo = [];
   function getDiagram() {
     state.diagrams = state.diagrams || {};
@@ -533,7 +635,7 @@
   }
   var NODE_ICON = { router: '📡', switch: '🔀', server: '🖥', computer: '💻', windows: '💻', linux: '🐧',
     macos: '🍎', phone: '📱', printer: '🖨', nas: '🗄', cloud: '☁', firewall: '🧱', web: '🌐',
-    network: '📡', auth: '🔐', backup: '💾', unknown: '❓' };
+    network: '📡', auth: '🔐', backup: '💾', unknown: '❓', host: '🗄', vm: '🖥', container: '📦', vdi: '💻' };
   function diagramSvg(mask) {
     var d = filteredDiagram();
     var byId = {};
@@ -631,6 +733,12 @@
           (diagFilter.mode === 'floor' && diagFilter.site === parts[0] && diagFilter.floor === parts[1] ? ' selected' : '') +
           '>' + esc(label) + '</option>';
       }).join('') + '</select></div>' +
+      '<div class="field"><label>' + esc(t('vlan_filter')) + '</label><select id="vlanFilterSel">' +
+      '<option value="">' + esc(t('vlan_all')) + '</option>' +
+      SP.vlanReview(state).rows.map(function (r) {
+        return '<option value="' + esc(r.id) + '"' + (diagFilter.mode === 'vlan' && diagFilter.vlanId === r.id ? ' selected' : '') + '>' +
+          'VLAN ' + esc(r.id) + ' ' + esc(r.name) + ' · ' + r.assetCount + ' · ' + (r.coveragePct === null ? '—' : r.coveragePct + '%') + '</option>';
+      }).join('') + '</select><p class="muted">' + esc(t('vlan_boundary')) + '</p></div>' +
       '<h3>' + esc(t('room_add')) + '</h3><div class="roomgrid">' +
       SP.ROOM_TEMPLATES.filter(function (k) { return k !== 'cloud'; }).map(function (k) {
         return '<button class="btn" data-room-template="' + k + '" type="button">＋ ' + esc(t('room_tpl_' + k)) + '</button>';
@@ -654,6 +762,8 @@
     if (sel) {
       html += '<div class="action"><h3>' + esc(sel.label) + '</h3>' +
         (sel.group ? '<p>' + esc(t('room_col')) + '：' + esc(sel.group) + '</p>' : '') +
+        (selAsset && selAsset.vlanId ? '<p>VLAN ' + esc(selAsset.vlanId) + ' ' + esc(selAsset.vlanName || '') + ' · ' + esc(selAsset.subnet || '') + '</p>' : '') +
+        (selAsset && selAsset.hostId ? '<p>' + esc(t('virt_host')) + '：' + esc((assetById(selAsset.hostId) || {}).name || selAsset.hostId) + '</p>' : '') +
         (selAsset ? '<div class="field"><label>' + esc(t('room_assign')) + '</label>' +
           '<select id="selRoomSel">' + roomOptions(SP.assetRoomId(state, selAsset)) + '</select></div>' : '') +
         (sel.note ? '<p>' + esc(sel.note) + '</p>' : '');
@@ -820,6 +930,49 @@
             '：' + esc(m.reason) + ' (' + esc(m.date) + ')</li>';
         }).join('') + '</ul>';
     }
+    html += '<h2>' + esc(lt('rep_ops')) + '</h2><ul>' +
+      '<li>' + esc(lt('rep_coverage')) + ': ' + (d.ops.coverage.pct === null ? '—' : d.ops.coverage.pct + '%') +
+      ' (' + d.ops.coverage.covered + '/' + d.ops.coverage.total + ')</li>' +
+      '<li>' + esc(lt('rep_sla_overdue')) + ': ' + d.ops.sla.overdue.length + ' · ' + esc(lt('ops_escalate')) + ': ' + d.ops.sla.escalate.length + '</li>' +
+      '<li>' + esc(lt('rep_intel_db')) + ': ' + d.ops.intelDb.map(function (x) { return esc(x.name) + ' ' + x.count + (x.verified ? '' : ' (' + esc(lt('intel_unverified')) + ')'); }).join('; ') + '</li></ul>';
+    html += '<h2>' + esc(lt('rep_vlan')) + '</h2><p>' + esc(lt('vlan_boundary')) + '</p><ul>' +
+      d.vlan.rows.map(function (r) {
+        return '<li>VLAN ' + esc(r.id) + ' ' + esc(r.name) + ' · ' + esc(r.subnet) + ' · ' + r.assetCount +
+          ' · ' + esc(lt('ops_coverage')) + ' ' + (r.coveragePct === null ? '—' : r.coveragePct + '%') +
+          ' · ' + esc(lt('room_score')) + ' ' + (r.score === null ? '—' : r.score) +
+          (r.uncovered ? ' · 🔴 ' + esc(lt('vlan_uncovered')) + ' — ' + esc(lt('vlan_how_join')) : '') + '</li>';
+      }).join('') + '</ul>';
+    html += '<h2>' + esc(lt('rep_virtualization')) + '</h2><p>' + esc(lt('virt_desc')) + ' ' + esc(lt('virt_snapshot_note')) + '</p><ul>' +
+      d.virtualization.hosts.map(function (h) {
+        return '<li>' + esc(lt('virt_hosts')) + ': ' + esc(h.name) + ' · ' + esc(h.hypervisor) + ' ' + esc(h.hypervisorVersion) +
+          ' · ' + esc(lt('virt_support_until')) + ' ' + esc(h.supportUntil || '—') + ' · VM ' + h.vmCount +
+          (h.flags.length ? ' · ' + h.flags.map(function (f) { return esc(lt('virt_flag_' + f)); }).join(', ') : '') + '</li>';
+      }).join('') +
+      d.virtualization.vms.map(function (v) {
+        return '<li>VM/VDI: ' + esc(v.name) + ' · ' + esc(lt('virt_host')) + ' ' + esc(v.hostName || '—') +
+          ' · VLAN ' + esc(v.vlanId || '—') + ' · ' + esc(lt('virt_snapshot_age')) + ' ' + (v.snapshotAgeDays == null ? '—' : v.snapshotAgeDays) +
+          (v.flags.length ? ' · ' + v.flags.map(function (f) { return esc(lt('virt_flag_' + f)); }).join(', ') : '') + '</li>';
+      }).join('') +
+      d.virtualization.containers.map(function (c) {
+        return '<li>' + esc(lt('virt_containers')) + ': ' + esc(c.name) + ' · ' + esc(c.image) +
+          (c.flags.length ? ' · ' + c.flags.map(function (f) { return esc(lt('virt_flag_' + f)); }).join(', ') : '') + '</li>';
+      }).join('') + '</ul>';
+    html += '<h2>' + esc(lt('rep_scoring')) + '：' + (d.scoring.score === null ? '—' : d.scoring.score) +
+      ' · ' + esc(lt('score_grade_' + d.scoring.grade)) + '</h2><p>' + esc(lt(d.scoring.interpretationKey)) +
+      '<br>' + esc(lt('score_confidence')) + '：' + esc(lt('score_confidence_' + d.scoring.confidence.level)) +
+      ' (' + d.scoring.confidence.score + ') · ' + esc(lt(d.scoring.confidence.noteKey)) + '</p><ul>' +
+      d.scoring.categoryOrder.map(function (id) {
+        var c = d.scoring.categories[id];
+        return '<li>' + esc(lt('score_cat_' + id)) + '：' + (c.score === null ? '—' : c.score) +
+          ' (' + esc(lt('score_weight')) + ' ' + c.weight + '%)' +
+          (c.deductions.length ? ' — ' + c.deductions.map(function (x) {
+            return esc(lt('score_action_' + x.action)) + ' −' + x.points;
+          }).join('; ') : '') + '</li>';
+      }).join('') + '</ul><h3>' + esc(lt('score_improvements')) + '</h3><ol>' +
+      d.scoring.improvements.map(function (x) {
+        return '<li>' + esc(lt('score_action_' + x.action)) + ' · ' + esc(lt('score_gain')) + ' ' +
+          x.estimatedGain + ' · ' + esc(lt('score_projected')) + ' ' + x.projectedScore + '</li>';
+      }).join('') + '</ol><p class="muted">' + esc(lt('rep_score_method')) + '：' + esc(lt('score_method_note')) + '</p>';
     html += '<h2>' + esc(lt('rep_limitations')) + '</h2><ul>' + d.uncovered.map(function (u) {
       return '<li>' + esc(lt('scan_cat_' + u.category)) + '：' + esc(lt('scan_reason_' + u.reason)) + '</li>';
     }).join('') + '</ul>' + demoMark;
@@ -1093,7 +1246,1029 @@
       }).join('') + '</ul><p>' + esc(t(SP.ORG_TEMPLATES[state.orgType].privacyKey)) + '</p><p>' + esc(t('org_free_note')) + '</p><p>' + esc(t('help_collectors')) + '</p></div>';
   }
 
-  var VIEWS = { home: viewHome, scan: viewScan, assets: viewAssets, vulns: viewVulns, patch: viewPatch, network: viewNetwork,
+
+  /* ---------- v1.4.0 cross-device ---------- */
+  var serverDevices = null, pairInfo = null, relayPreview = null, devMsg = '';
+  function syncToken() { try { return sessionStorage.getItem('sp-token') || ''; } catch (e) { return ''; } }
+  function setSyncToken(tok) { try { tok ? sessionStorage.setItem('sp-token', tok) : sessionStorage.removeItem('sp-token'); } catch (e) {} }
+  function serverBase() { return (state.sync.serverUrl || '').replace(/\/$/, ''); }
+  function apiFetch(path, opts) {
+    opts = opts || {}; opts.headers = Object.assign({ 'Content-Type': 'application/json' },
+      syncToken() ? { Authorization: 'Bearer ' + syncToken() } : {}, opts.headers || {});
+    return fetch(serverBase() + path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, body: j }; });
+    });
+  }
+  function applyRemoteState(remote, version) {
+    suppressQueue = true;
+    ['assets','rooms','vulns','wifi','orgType','backupSchedules','accounts','vendors',
+     'incidents','assignments','todoMeta','scanHistory','cloudSnapshots','vlans','vlanRules','domains','software','shadowIt','slaDays','intelSources','scheduleSettings','riskMarks','scheduledScan','popupSettings','scoreWeights'].forEach(function (k) {
+      if (remote[k] != null) state[k] = remote[k];
+    });
+    state.diagrams = {};
+    SP.markSynced(state, version);
+    lastDataHash = dataHash();
+    suppressQueue = false;
+  }
+  function pushSync(force) {
+    if (state.sync.mode !== 'central' || !syncToken()) return Promise.resolve(false);
+    if (!navigator.onLine) { devMsg = t('dev_msg_queued'); return Promise.resolve(false); }
+    var payload = SP.stripSecrets(JSON.parse(JSON.stringify(state)));
+    return apiFetch('/api/state', { method: 'POST', body: JSON.stringify({
+      state: payload, baseVersion: state.sync.baseVersion, force: !!force,
+      deviceId: state.sync.deviceId }) }).then(function (res) {
+      if (res.status === 409) {
+        state.sync.conflict = { serverVersion: res.body.serverVersion,
+          updatedBy: res.body.updatedBy, updatedAt: res.body.updatedAt,
+          updatedByDevice: res.body.updatedByDevice };
+        devMsg = t('dev_state_conflict'); save(); render(); return false;
+      }
+      if (res.status !== 200) { devMsg = t('dev_msg_fail'); render(); return false; }
+      SP.markSynced(state, res.body.dataVersion); lastDataHash = dataHash();
+      devMsg = t('dev_msg_synced'); save(); render(); return true;
+    }).catch(function () { devMsg = t('dev_msg_queued'); render(); return false; });
+  }
+  function pullSync() {
+    if (!syncToken()) return Promise.resolve(false);
+    return apiFetch('/api/state').then(function (res) {
+      if (res.status !== 200) { devMsg = t('dev_msg_fail'); render(); return false; }
+      var decision = SP.flushDecision(state, res.body.dataVersion);
+      if (decision === 'conflict') {
+        state.sync.conflict = { serverVersion: res.body.dataVersion,
+          updatedBy: res.body.updatedBy, updatedAt: res.body.updatedAt,
+          updatedByDevice: res.body.updatedByDevice };
+        devMsg = t('dev_state_conflict'); save(); render(); return false;
+      }
+      if (decision === 'push') return pushSync(false);
+      applyRemoteState(res.body.state || {}, res.body.dataVersion);
+      devMsg = t('dev_msg_synced'); save(); render(); return true;
+    }).catch(function () { devMsg = t('dev_msg_fail'); render(); return false; });
+  }
+  function refreshDevices() {
+    if (!syncToken()) return;
+    apiFetch('/api/devices').then(function (res) {
+      if (res.status === 200) { serverDevices = res.body.devices; if (tab === 'devices') render(); }
+    }).catch(function () {});
+  }
+  function fmtTime(ts) {
+    if (!ts) return t('dev_never');
+    var d = typeof ts === 'number' ? new Date(ts * 1000) : new Date(ts);
+    return isNaN(d) ? String(ts) : d.toLocaleString();
+  }
+  function viewDevices() {
+    var y = SP.ensureSync(state);
+    var st = SP.syncStatus(state, navigator.onLine);
+    var pairParam = params.get('pair') || '';
+    function modeCard(id, titleKey, descKey, extra) {
+      return '<div class="card dev-mode' + (y.mode === id ? ' dev-active' : '') + '"><h3>' + esc(t(titleKey)) +
+        '</h3><p>' + esc(t(descKey)) + '</p>' + (extra || '') +
+        '<button class="btn' + (y.mode === id ? ' primary' : '') + '" data-dev-mode="' + id +
+        '" type="button">' + esc(t('dev_mode_pick')) + '</button></div>';
+    }
+    var html = '<div class="card"><h2>' + esc(t('dev_title')) + '</h2><p>' + esc(t('dev_desc')) + '</p>' +
+      '<h3>' + esc(t('dev_sync_status')) + '</h3><div class="stats">' +
+      '<div class="stat"><b>' + esc(t('dev_state_' + st.state)) + '</b>' + esc(navigator.onLine ? t('dev_online') : t('dev_offline')) + '</div>' +
+      '<div class="stat"><b>v' + st.dataVersion + '</b>' + esc(t('dev_data_version')) + '</div>' +
+      '<div class="stat"><b>' + st.pending + '</b>' + esc(t('dev_pending')) + '</div>' +
+      '<div class="stat"><b>' + esc(fmtTime(st.lastSyncAt)) + '</b>' + esc(t('dev_last_sync')) + '</div></div>' +
+      (devMsg ? '<p class="msg">' + esc(devMsg) + '</p>' : '') +
+      '<h3>' + esc(t('dev_this')) + '</h3><div class="grid2">' +
+      '<div class="field"><label>' + esc(t('dev_name')) + '</label>' +
+      '<input type="text" id="devName" value="' + esc(y.deviceName) + '"></div>' +
+      '<div class="field"><label>' + esc(t('dev_this')) + '</label><select id="devType">' +
+      SP.DEVICE_TYPES.map(function (k) { return '<option value="' + k + '"' +
+        (y.deviceType === k ? ' selected' : '') + '>' + esc(t('dev_type_' + k)) + '</option>'; }).join('') +
+      '</select></div></div></div>';
+    if (y.conflict) {
+      html += '<div class="card dev-conflict"><h3>⚠️ ' + esc(t('dev_conflict_title')) + ' (v' +
+        esc(y.conflict.serverVersion) + ')</h3><p>' + esc(t('dev_conflict_desc')) + '</p>' +
+        '<button class="btn primary" id="devKeepMine" type="button">' + esc(t('dev_keep_mine')) + '</button>' +
+        '<button class="btn" id="devUseServer" type="button">' + esc(t('dev_use_server')) + '</button></div>';
+    }
+    var centralExtra = '<p class="muted">' + esc(t('dev_mode_a_steps')) + '</p>' +
+      '<div class="field"><label>' + esc(t('dev_server_url')) + '</label>' +
+      '<input type="text" id="devServerUrl" value="' + esc(y.serverUrl) + '" placeholder="http://192.168.1.10:8765"></div>' +
+      '<div class="grid2"><div class="field"><label>' + esc(t('dev_username')) + '</label>' +
+      '<input type="text" id="devUser" value="' + esc(y.username) + '" autocomplete="username"></div>' +
+      '<div class="field"><label>' + esc(t('dev_password')) + '</label>' +
+      '<input type="password" id="devPass" autocomplete="current-password"></div></div>' +
+      (syncToken()
+        ? '<p>✅ ' + esc(t('dev_logged_in')) + '：' + esc(y.username) + '</p>' +
+          '<button class="btn primary" id="devSyncNow" type="button">' + esc(t('dev_sync_now')) + '</button>' +
+          '<button class="btn" id="devPull" type="button">' + esc(t('dev_pull')) + '</button>' +
+          '<button class="btn" id="devPairIssue" type="button">' + esc(t('dev_pair_issue')) + '</button>' +
+          '<button class="btn" id="devLogout" type="button">' + esc(t('dev_logout')) + '</button>'
+        : '<button class="btn primary big" id="devLogin" type="button">' + esc(t('dev_login')) + '</button>') +
+      (pairInfo ? '<div class="dev-pairbox"><p>' + esc(t('dev_pair_code')) + '</p>' +
+        '<p class="dev-code">' + esc(pairInfo.code) + '</p>' +
+        (pairInfo.qrSvg ? '<div class="dev-qr" aria-label="QR">' + pairInfo.qrSvg + '</div>' : '') +
+        '<p class="muted">' + esc(pairInfo.url || '') + '</p></div>' : '') +
+      '<h4>' + esc(t('dev_pair_join')) + '</h4><p class="muted">' + esc(t('dev_pair_scan_hint')) + '</p>' +
+      '<div class="field"><label>' + esc(t('dev_pair_enter')) + '</label>' +
+      '<input type="text" id="devPairCode" value="' + esc(pairParam) + '" autocapitalize="characters"></div>' +
+      '<button class="btn primary" id="devPairJoin" type="button">' + esc(t('dev_pair_join')) + '</button>' +
+      '<h4>' + esc(t('dev_paired_list')) + '</h4>' +
+      (serverDevices && serverDevices.length
+        ? '<div class="tablewrap"><table><tr><th>' + esc(t('dev_name')) + '</th><th>' +
+          esc(t('dev_this')) + '</th><th>' + esc(t('dev_last_seen')) + '</th><th></th></tr>' +
+          serverDevices.map(function (d) {
+            return '<tr><td>' + esc(d.name) + (d.id === y.deviceId ? ' ★' : '') + '</td><td>' +
+              esc(t('dev_type_' + (d.type || 'desktop'))) + '</td><td>' + esc(fmtTime(d.lastSeen)) + '</td><td>' +
+              (d.revoked ? esc(t('dev_revoked'))
+                : '<button class="btn" data-dev-revoke="' + esc(d.id) + '" type="button">' + esc(t('dev_revoke')) + '</button>') +
+              '</td></tr>';
+          }).join('') + '</table></div>'
+        : '<p class="muted">' + esc(t('dev_login')) + ' → ' + esc(t('dev_paired_list')) + '</p>');
+    html += modeCard('central', 'dev_mode_a', 'dev_mode_a_desc', centralExtra);
+    html += modeCard('standalone', 'dev_mode_b', 'dev_mode_b_desc',
+      '<h4>' + esc(t('dev_install_title')) + '</h4><p>' + esc(t('dev_install_ios')) + '</p><p>' +
+      esc(t('dev_install_android')) + '</p><p class="muted">' + esc(t('dev_offline_scope')) + '</p>');
+    var relayExtra = '<p class="banner">' + esc(t('dev_relay_warn')) + '</p>' +
+      (SP.relayCryptoAvailable() ? '' : '<p class="banner">' + esc(t('dev_crypto_unavailable')) + '</p>') +
+      '<div class="field"><label>' + esc(t('dev_master_pw')) + '</label>' +
+      '<input type="password" id="devMasterPw" autocomplete="new-password"></div>' +
+      '<button class="btn primary" id="devRelayExport" type="button">' + esc(t('dev_relay_export')) + '</button>' +
+      '<button class="btn" id="devRelayImportBtn" type="button">' + esc(t('dev_relay_import')) + '</button>' +
+      '<input type="file" id="devRelayFile" accept=".json,application/json" hidden>';
+    if (relayPreview) {
+      var d = relayPreview.diff;
+      function diffLine(labelKey, x) {
+        return '<li>' + esc(t(labelKey)) + '：+' + x.added + ' ' + esc(t('dev_diff_added')) +
+          ' / ' + x.changed + ' ' + esc(t('dev_diff_changed')) + ' / ' + x.removed + ' ' +
+          esc(t('dev_diff_removed')) + '</li>';
+      }
+      relayExtra += '<div class="dev-pairbox"><h4>' + esc(t('dev_diff_title')) + '</h4><p>' +
+        esc(t('dev_diff_from')) + '：' + esc(d.fromDevice || '-') + ' · ' + esc(fmtTime(d.exportedAt)) +
+        ' · v' + esc(d.incomingVersion) + '</p><ul>' +
+        diffLine('dev_diff_assets', d.assets) + diffLine('dev_diff_rooms', d.rooms) +
+        diffLine('dev_diff_vulns', d.vulns) + '</ul>' +
+        '<button class="btn primary" data-relay-choice="merge" type="button">' + esc(t('dev_merge')) + '</button>' +
+        '<button class="btn" data-relay-choice="theirs" type="button">' + esc(t('dev_theirs')) + '</button>' +
+        '<button class="btn" data-relay-choice="mine" type="button">' + esc(t('dev_mine')) + '</button></div>';
+    }
+    html += modeCard('relay', 'dev_mode_c', 'dev_mode_c_desc', relayExtra);
+    html += '<div class="card"><h3>' + esc(t('dev_role_title')) + '</h3><ul>' +
+      '<li>' + esc(t('dev_role_admin')) + '</li><li>' + esc(t('dev_role_boss')) + '</li>' +
+      '<li>' + esc(t('dev_role_staff')) + '</li></ul><p class="muted">' + esc(t('dev_role_note')) +
+      '</p><p class="muted">' + esc(t('dev_shortcuts')) + '</p></div>' +
+      '<div class="card"><h3>' + esc(t('dev_security_title')) + '</h3><p>' + esc(t('dev_security')) + '</p></div>';
+    return html;
+  }
+  function bindDevices() {
+    function val(id) { var el = $(id); return el ? el.value.trim() : ''; }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dev-mode]'), function (b) {
+      b.addEventListener('click', function () { state.sync.mode = b.getAttribute('data-dev-mode'); save(); render(); });
+    });
+    var nameEl = $('devName'), typeEl = $('devType');
+    if (nameEl) nameEl.addEventListener('change', function () { state.sync.deviceName = nameEl.value.trim(); save(); });
+    if (typeEl) typeEl.addEventListener('change', function () {
+      state.sync.deviceType = typeEl.value; state.sync.deviceTypeSet = true; save(); render(); });
+    function readConn() {
+      state.sync.serverUrl = val('devServerUrl'); state.sync.username = val('devUser');
+      state.sync.deviceName = val('devName') || state.sync.deviceName; save();
+      return { username: state.sync.username, password: $('devPass') ? $('devPass').value : '' };
+    }
+    var loginBtn = $('devLogin');
+    if (loginBtn) loginBtn.addEventListener('click', function () {
+      var c = readConn(); state.sync.mode = 'central';
+      apiFetch('/api/login', { method: 'POST', body: JSON.stringify(Object.assign(c, {
+        deviceId: state.sync.deviceId, deviceName: state.sync.deviceName,
+        deviceType: state.sync.deviceType })) }).then(function (res) {
+        if (res.status !== 200) { devMsg = t('dev_msg_fail'); render(); return; }
+        setSyncToken(res.body.token); devMsg = t('dev_msg_ok'); save(); refreshDevices(); pullSync();
+      }).catch(function () { devMsg = t('dev_msg_fail'); render(); });
+    });
+    var logoutBtn = $('devLogout');
+    if (logoutBtn) logoutBtn.addEventListener('click', function () {
+      apiFetch('/api/logout', { method: 'POST', body: '{}' }).catch(function () {});
+      setSyncToken(''); serverDevices = null; pairInfo = null; render();
+    });
+    var issueBtn = $('devPairIssue');
+    if (issueBtn) issueBtn.addEventListener('click', function () {
+      apiFetch('/api/pairing/issue', { method: 'POST', body: '{}' }).then(function (res) {
+        if (res.status !== 200) { devMsg = t('dev_msg_fail'); render(); return; }
+        pairInfo = res.body; devMsg = t('dev_pair_code'); render();
+      }).catch(function () { devMsg = t('dev_msg_fail'); render(); });
+    });
+    var joinBtn = $('devPairJoin');
+    if (joinBtn) joinBtn.addEventListener('click', function () {
+      var c = readConn(); state.sync.mode = 'central';
+      apiFetch('/api/pairing/redeem', { method: 'POST', body: JSON.stringify(Object.assign(c, {
+        code: val('devPairCode').toUpperCase(), deviceId: state.sync.deviceId,
+        deviceName: state.sync.deviceName, deviceType: state.sync.deviceType })) })
+        .then(function (res) {
+          if (res.status !== 200) { devMsg = t('dev_msg_fail') + ' (' + (res.body.error || res.status) + ')'; render(); return; }
+          setSyncToken(res.body.token); devMsg = t('dev_msg_paired');
+          save(); refreshDevices(); pullSync();
+        }).catch(function () { devMsg = t('dev_msg_fail'); render(); });
+    });
+    var syncBtn = $('devSyncNow'); if (syncBtn) syncBtn.addEventListener('click', function () { pushSync(false); });
+    var pullBtn = $('devPull'); if (pullBtn) pullBtn.addEventListener('click', pullSync);
+    var keepBtn = $('devKeepMine');
+    if (keepBtn) keepBtn.addEventListener('click', function () { pushSync(true); });
+    var useBtn = $('devUseServer');
+    if (useBtn) useBtn.addEventListener('click', function () {
+      state.sync.queue = []; state.sync.conflict = null; pullSync();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dev-revoke]'), function (b) {
+      b.addEventListener('click', function () {
+        apiFetch('/api/devices/revoke', { method: 'POST',
+          body: JSON.stringify({ deviceId: b.getAttribute('data-dev-revoke') }) })
+          .then(function () { refreshDevices(); render(); })
+          .catch(function () { devMsg = t('dev_msg_fail'); render(); });
+      });
+    });
+    var expBtn = $('devRelayExport');
+    if (expBtn) expBtn.addEventListener('click', function () {
+      SP.encryptRelay(state, $('devMasterPw').value).then(function (env) {
+        download('shieldposture-relay-' + new Date().toISOString().slice(0, 10) + '.sprelay.json',
+          JSON.stringify(env, null, 2), 'application/json');
+        devMsg = t('dev_msg_ok'); render();
+      }).catch(function (e) {
+        devMsg = e.message === 'webcrypto_unavailable' ? t('dev_crypto_unavailable') : t('dev_msg_fail');
+        render();
+      });
+    });
+    var impBtn = $('devRelayImportBtn'), impFile = $('devRelayFile');
+    if (impBtn && impFile) impBtn.addEventListener('click', function () { impFile.click(); });
+    if (impFile) impFile.addEventListener('change', function () {
+      var file = impFile.files[0]; if (!file) return;
+      file.text().then(function (text) {
+        return SP.decryptRelay(JSON.parse(text), $('devMasterPw').value);
+      }).then(function (pkg) {
+        relayPreview = { pkg: pkg, diff: SP.relayDiff(state, pkg) }; render();
+      }).catch(function () { devMsg = t('dev_msg_fail'); render(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-relay-choice]'), function (b) {
+      b.addEventListener('click', function () {
+        var choice = b.getAttribute('data-relay-choice');
+        if (relayPreview && choice !== 'mine') SP.relayMerge(state, relayPreview.pkg, choice);
+        relayPreview = null; lastDataHash = dataHash(); devMsg = t('dev_msg_ok'); save(); render();
+      });
+    });
+    if (syncToken() && !serverDevices) refreshDevices();
+  }
+
+  
+  /* ---------- v1.5.0 operations: gaps + intel DB + schedule/rate + VLAN/virtualization ---------- */
+  var opsQuery = '', opsPage = 1, opsMsg = '', weeklyText = '';
+  function ensureOps() {
+    state.vlans = state.vlans || []; state.vlanRules = state.vlanRules || [];
+    state.domains = state.domains || []; state.software = state.software || [];
+    state.shadowIt = state.shadowIt || []; state.slaDays = state.slaDays || {};
+    state.intelSources = state.intelSources || {};
+    state.scheduleSettings = SP.clampScheduleSettings(
+      state.scheduleSettings || SP.defaultScheduleSettings(state.orgType));
+    return state;
+  }
+  function opsStat(value, label) {
+    return '<div class="stat"><b>' + esc(value) + '</b>' + esc(label) + '</div>';
+  }
+  function flagTags(flags, prefix) {
+    return (flags || []).map(function (f) {
+      return '<span class="tag high">' + esc(t(prefix + f)) + '</span>';
+    }).join(' ');
+  }
+  function viewOps() {
+    ensureOps();
+    var adv = state.mode === 'advanced';
+    var cov = SP.coverageReview(state), rescan = SP.rescanReview(state);
+    var exc = SP.exceptionReview(state), sla = SP.slaReview(state);
+    var disc = SP.discoveryReview(state), expo = SP.exposureReview(state);
+    var sbom = SP.sbomReview(state), weekly = SP.weeklySummary(state);
+    var db = SP.vulnDbHealth(state), vlan = SP.vlanReview(state);
+    var virt = SP.virtualizationReview(state);
+    var sched = state.scheduleSettings, preview = SP.schedulePreview(sched);
+    var found = SP.searchAssets(state, opsQuery, opsPage, 20); opsPage = found.page;
+    var topFindings = SP.allFindings(state).slice(0, 10);
+    var html = '<div class="card"><h2>' + esc(t('ops_title')) + '</h2><p>' + esc(t('ops_desc')) + '</p>' +
+      (opsMsg ? '<p class="msg" role="status">' + esc(opsMsg) + '</p>' : '') +
+      '<div class="stats">' +
+      opsStat(cov.pct === null ? '—' : cov.pct + '%', t('ops_coverage')) +
+      opsStat(sla.overdue.length, t('ops_overdue')) +
+      opsStat(sla.escalate.length, t('ops_escalate')) +
+      opsStat(vlan.uncovered.length, t('vlan_uncovered')) +
+      opsStat(virt.hostCount + '/' + virt.vmCount + '/' + virt.containerCount,
+        t('virt_hosts') + '/' + t('virt_vms') + '/' + t('virt_containers')) +
+      opsStat(db.reduce(function (n, x) { return n + (x.count || 0); }, 0), t('intel_db_title')) +
+      '</div></div>';
+
+    /* Transparent scoring */
+    var scoring = SP.securityScore(state);
+    html += '<div class="card"><h2>' + esc(t('score_title')) + '：' +
+      (scoring.score === null ? '—' : scoring.score) + ' · ' + esc(t('score_grade_' + scoring.grade)) +
+      '</h2><p><strong>' + esc(t(scoring.interpretationKey)) + '</strong></p>' +
+      '<p>' + esc(t('score_confidence')) + '：' + esc(t('score_confidence_' + scoring.confidence.level)) +
+      ' (' + scoring.confidence.score + ') · ' + esc(t(scoring.confidence.noteKey)) + '<br>' +
+      esc(t('score_coverage')) + ' ' + (scoring.confidence.coveragePct === null ? '—' : scoring.confidence.coveragePct + '%') +
+      ' · ' + esc(t('score_completeness')) + ' ' + scoring.confidence.completeness + '%' +
+      ' · ' + esc(t('score_category_coverage')) + ' ' + scoring.confidence.categoryCoverage + '%</p>' +
+      '<h3>' + esc(t('score_weakest')) + '</h3><div class="stats">' +
+      scoring.weakest.map(function (c) {
+        return '<div class="stat"><b>' + c.score + '</b>' + esc(t('score_cat_' + c.id)) + scoreBar(c.score) + '</div>';
+      }).join('') + '</div>' +
+      '<details' + (adv ? ' open' : '') + '><summary>' + esc(t('score_categories')) + ' · ' + esc(t('score_method')) + '</summary>' +
+      '<p class="muted">' + esc(t('score_method_note')) + '<br>' + esc(t('score_weights_template')) + '：' +
+      esc(t('org_' + scoring.weightTemplate)) + '</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>' + esc(t('score_categories')) + '</th><th>' +
+      esc(t('score_title')) + '</th><th>' + esc(t('score_weight')) + '</th><th>' +
+      esc(t('score_deductions')) + '</th></tr></thead><tbody>' +
+      scoring.categoryOrder.map(function (id) {
+        var c = scoring.categories[id];
+        return '<tr><td><strong>' + esc(t('score_cat_' + id)) + '</strong>' + scoreBar(c.score) +
+          '</td><td>' + (c.score === null ? '—' : c.score) + '</td><td>' + c.weight + '%</td><td>' +
+          (c.deductions.length ? c.deductions.map(function (d) {
+            return esc(t('score_action_' + d.action)) + ' −' + d.points + ' (' + d.count + ')';
+          }).join('<br>') : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      (adv ? '<h3>' + esc(t('score_weights_custom')) + '</h3><div class="grid2">' +
+        scoring.categoryOrder.map(function (id) {
+          return '<label>' + esc(t('score_cat_' + id)) +
+            '<input type="number" min="0" max="60" step="1" data-score-weight="' + id +
+            '" value="' + scoring.weights[id] + '"></label>';
+        }).join('') + '</div>' : '') +
+      '<h3>' + esc(t('score_improvements')) + '</h3><ol>' +
+      scoring.improvements.map(function (x) {
+        return '<li>' + esc(t('score_action_' + x.action)) + ' · ' + esc(t('score_gain')) +
+          ' ' + x.estimatedGain + ' ' + esc(t('score_points')) + ' · ' + esc(t('score_projected')) +
+          ' ' + x.projectedScore + '</li>';
+      }).join('') + '</ol>' +
+      '<h3>' + esc(t('score_trend')) + '</h3><p>' + esc(t('score_vs_previous')) + '：' +
+      (scoring.trend.deltaLast === null ? '—' : (scoring.trend.deltaLast > 0 ? '+' : '') + scoring.trend.deltaLast) +
+      ' · ' + esc(t('score_vs_month')) + '：' +
+      (scoring.trend.deltaMonth === null ? '—' : (scoring.trend.deltaMonth > 0 ? '+' : '') + scoring.trend.deltaMonth) + '</p>' +
+      '<h3>' + esc(t('score_by_room')) + '</h3><ul>' + scoring.rooms.map(function (r) {
+        return '<li>' + esc(r.name) + '：' + (r.score === null ? '—' : r.score) + ' (' + esc(t('score_grade_' + r.grade)) + ')</li>';
+      }).join('') + '</ul><h3>' + esc(t('score_by_vlan')) + '</h3><ul>' + scoring.vlans.map(function (r) {
+        return '<li>VLAN ' + esc(r.id) + ' ' + esc(r.name) + '：' + (r.score === null ? '—' : r.score) +
+          ' (' + esc(t('score_grade_' + r.grade)) + ')</li>';
+      }).join('') + '</ul><h3>' + esc(t('score_by_host')) + '</h3><ul>' + scoring.hosts.map(function (r) {
+        return '<li>' + esc(r.name) + '：' + r.score + ' (' + esc(t('score_grade_' + r.grade)) + ')</li>';
+      }).join('') + '</ul><h3>' + esc(t('score_by_device')) + '</h3><ul>' +
+      scoring.devices.slice(0, 10).map(function (r) {
+        return '<li>' + esc(r.name) + '：' + r.score + ' (' + esc(t('score_grade_' + r.grade)) + ')</li>';
+      }).join('') + '</ul></details></div>';
+
+    /* Scheduled detection */
+    var schedScan = SP.scheduledScanReview(state);
+    html += '<div class="card"><h2>' + esc(t('sched_scan_title')) + '</h2><p>' + esc(t('sched_scan_desc')) +
+      '</p><p class="banner">' + esc(t('sched_scan_honest')) + '</p>' +
+      (schedScan.missed ? '<p class="banner danger">🔴 ' + esc(t('sched_status_missed')) + '</p>' :
+        schedScan.due ? '<p class="banner">🟡 ' + esc(t('sched_status_due')) + '</p>' :
+        '<p>🟢 ' + esc(t('sched_status_' + schedScan.status)) + '</p>') +
+      '<div class="stats">' + opsStat(schedScan.nextRun ? new Date(schedScan.nextRun).toLocaleString() : '—', t('sched_next')) +
+      opsStat(schedScan.lastSuccess ? new Date(schedScan.lastSuccess).toLocaleString() : '—', t('sched_last_success')) +
+      opsStat(esc(t('sched_intensity_' + schedScan.intensity)), t('sched_intensity')) +
+      opsStat(schedScan.retry.intervalMinutes + ' / ' + schedScan.retry.max, t('sched_retry')) + '</div>' +
+      '<div class="grid2"><label>' + esc(t('sched_scan_scope')) + '<select id="schedScope">' +
+      SP.SCAN_SCOPES.map(function (x) {
+        return '<option value="' + x + '"' + (schedScan.scope === x ? ' selected' : '') + '>' +
+          esc(t('sched_scope_' + x)) + '</option>';
+      }).join('') + '</select></label>' +
+      '<label>' + esc(t('sched_scope_id')) + '<select id="schedScopeId"><option value="">—</option>' +
+      state.rooms.map(function (r) {
+        return '<option value="' + esc(r.id) + '"' + (schedScan.scopeId === r.id ? ' selected' : '') +
+          '>' + esc(r.name) + '</option>';
+      }).join('') + vlan.rows.map(function (r) {
+        return '<option value="' + esc(r.id) + '"' + (String(schedScan.scopeId) === String(r.id) ? ' selected' : '') +
+          '>VLAN ' + esc(r.id) + ' ' + esc(r.name) + '</option>';
+      }).join('') + '</select></label></div>' +
+      '<button class="btn primary big" id="schedRunNow" type="button">' + esc(t('sched_run_now')) + '</button>' +
+      '<button class="btn" id="schedNoticeCopy" type="button">' + esc(t('sched_notice_copy')) + '</button>' +
+      '<p class="muted">' + esc(t('sched_after')) + '</p>' +
+      '<details' + (adv ? ' open' : '') + '><summary>' + esc(t('sched_records')) + ' · ' + esc(t('sched_trend')) + '</summary>' +
+      (schedScan.records.length ? '<div class="tablewrap"><table><thead><tr><th>' + esc(t('sched_last_success')) +
+        '</th><th>' + esc(t('sched_scan_scope')) + '</th><th>' + esc(t('score_title')) + '</th><th>' +
+        esc(t('findings_count')) + '</th></tr></thead><tbody>' + schedScan.records.map(function (r) {
+          return '<tr><td>' + esc(new Date(r.finishedAt).toLocaleString()) + '</td><td>' +
+            esc(t('sched_scope_' + r.scope)) + ' ' + esc(r.scopeId || '') + '</td><td>' +
+            (r.score === null ? '—' : r.score) + '</td><td>' + r.findings + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p>' + esc(t('ops_none')) + '</p>') +
+      '</details></div>';
+
+    /* Smart pop-up settings */
+    var popup = SP.popupDecision(state);
+    html += '<div class="card"><h2>' + esc(t('popup_title')) + '</h2><p class="muted">' + esc(t('popup_no_ads')) +
+      '</p><label class="check"><input type="checkbox" id="popupEnabled"' +
+      (state.popupSettings.enabled ? ' checked' : '') + '> ' + esc(t('popup_enabled')) + '</label>' +
+      '<div class="grid2">' + SP.POPUP_CATEGORIES.map(function (cat) {
+        return '<label class="check"><input type="checkbox" data-popup-cat="' + cat + '"' +
+          (state.popupSettings.categories[cat] !== false ? ' checked' : '') + '> ' +
+          esc(t('popup_cat_' + cat)) + '</label>';
+      }).join('') + '</div><div class="grid2">' +
+      '<label>' + esc(t('popup_quiet')) + '<select id="popupQuiet">' +
+      Object.keys(SP.QUIET_TEMPLATES).map(function (q) {
+        return '<option value="' + q + '"' + (state.popupSettings.quietTemplate === q ? ' selected' : '') +
+          '>' + esc(t('quiet_' + q)) + '</option>';
+      }).join('') + '</select></label>' +
+      '<label>' + esc(t('popup_snooze_minutes')) + '<input type="number" id="popupSnooze" min="15" max="10080" value="' +
+      state.popupSettings.snoozeMinutes + '"></label>' +
+      '<label>' + esc(t('popup_daily_cap')) + '<input type="number" id="popupCap" min="0" max="20" value="' +
+      state.popupSettings.dailyCap + '"></label></div>' +
+      '<label class="check"><input type="checkbox" id="popupLowStimulus"' +
+      (state.popupSettings.lowStimulusOnlyBell ? ' checked' : '') + '> ' + esc(t('popup_low_stimulus')) + '</label>' +
+      '<p>' + esc(t('popup_bell')) + '：' + popup.bell.length + '</p></div>';
+
+    /* Schedule presets first in general mode; fine tuning in details. */
+    html += '<div class="card"><h2>' + esc(t('sched_title')) + '</h2><p>' + esc(t('sched_desc')) + '</p>' +
+      '<p class="muted">' + esc(t('sched_offpeak')) + ': ' + esc(SP.OFFPEAK_TEMPLATES[state.orgType] || '23:00') +
+      ' · ' + esc(t('sched_browser_note')) + '</p><div class="roomgrid">' +
+      ['saver', 'balanced', 'realtime'].map(function (preset) {
+        return '<button class="btn roomcard' + (sched.preset === preset ? ' primary' : '') +
+          '" data-sched-preset="' + preset + '" type="button"><strong>' +
+          esc(t('sched_preset_' + preset)) + '</strong><br>' +
+          (preset === 'saver' ? '128 KB/s · 1' : preset === 'realtime' ? '2048 KB/s · 4' : '512 KB/s · 2') +
+          '</button>';
+      }).join('') + '</div>' +
+      '<div class="tablewrap"><table><thead><tr><th>' + esc(t('sched_title')) + '</th><th>' +
+      esc(t('sched_next')) + '</th><th>' + esc(t('sched_last')) + '</th></tr></thead><tbody>' +
+      preview.map(function (row) {
+        return '<tr><td>' + esc(t('sched_task_' + row.id)) + '<br><span class="muted">' +
+          esc(t('sched_freq_' + row.freq)) + ' ' + esc(row.time || '') + '</span></td><td>' +
+          esc(row.next ? new Date(row.next).toLocaleString() : t('sched_freq_manual')) + '</td><td>' +
+          esc(row.lastResult || row.lastRun || t('sched_last_none')) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<details' + (adv ? ' open' : '') + '><summary>' + esc(t('mode_advanced')) + ' · ' + esc(t('sched_rate')) + '</summary>' +
+      SP.SCHEDULE_TASKS.map(function (id) {
+        var task = sched.tasks[id];
+        return '<div class="grid2"><div class="field"><label>' + esc(t('sched_task_' + id)) + '</label>' +
+          '<select data-sched-task="' + id + '" data-sched-field="freq">' +
+          ['hourly', 'daily', 'weekly', 'monthly', 'manual'].map(function (f) {
+            return '<option value="' + f + '"' + (task.freq === f ? ' selected' : '') + '>' +
+              esc(t('sched_freq_' + f)) + '</option>';
+          }).join('') + '</select></div>' +
+          '<div class="field"><label>' + esc(t('sched_time')) + '</label><input type="time" data-sched-task="' + id +
+          '" data-sched-field="time" value="' + esc(task.time || '23:00') + '"></div>' +
+          '<div class="field"><label>' + esc(t('sched_weekday')) + '</label><input type="number" min="0" max="6" data-sched-task="' + id +
+          '" data-sched-field="weekday" value="' + esc(task.weekday) + '"></div>' +
+          '<div class="field"><label>' + esc(t('sched_jitter')) + '</label><input type="number" min="0" max="120" data-sched-task="' + id +
+          '" data-sched-field="jitterMinutes" value="' + esc(task.jitterMinutes || 0) + '"></div></div>' +
+          '<label class="check"><input type="checkbox" data-sched-task="' + id + '" data-sched-field="enabled"' +
+          (task.enabled !== false ? ' checked' : '') + '> ' + esc(t('sched_enabled')) + '</label>';
+      }).join('') +
+      '<h3>' + esc(t('sched_rate')) + '</h3><p class="banner">' + esc(t('sched_rate_limit_note')) + '</p><div class="grid2">' +
+      '<div class="field"><label>' + esc(t('sched_download')) + '</label><input type="number" min="16" max="10240" data-sched-rate="downloadKBps" value="' + sched.rate.downloadKBps + '"></div>' +
+      '<div class="field"><label>' + esc(t('sched_concurrency')) + '</label><input type="number" min="1" max="8" data-sched-rate="concurrency" value="' + sched.rate.concurrency + '"></div>' +
+      '<div class="field"><label>' + esc(t('sched_intensity')) + '</label><select data-sched-rate="scanIntensity">' +
+      ['gentle', 'standard', 'fast'].map(function (x) {
+        return '<option value="' + x + '"' + (sched.rate.scanIntensity === x ? ' selected' : '') + '>' +
+          esc(t('sched_intensity_' + x)) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div class="field"><label>' + esc(t('sched_retry_interval')) + '</label><input type="number" min="1" max="1440" data-sched-rate="retryIntervalMin" value="' + sched.rate.retryIntervalMin + '"></div>' +
+      '<div class="field"><label>' + esc(t('sched_retry_max')) + '</label><input type="number" min="0" max="10" data-sched-rate="retryMax" value="' + sched.rate.retryMax + '"></div></div>' +
+      '<h4>' + esc(t('sched_source_interval')) + '</h4><div class="grid2">' +
+      ['nvd', 'kev', 'epss', 'hkcert'].map(function (src) {
+        return '<div class="field"><label>' + esc(src.toUpperCase()) + '</label>' +
+          '<input type="number" min="1" data-sched-source="' + src + '" value="' +
+          sched.rate.sourceIntervalSec[src] + '"></div>';
+      }).join('') + '</div></details>' +
+      '<button class="btn" id="schedExport" type="button">' + esc(t('sched_export')) + '</button>' +
+      '<button class="btn" id="schedImportBtn" type="button">' + esc(t('sched_import')) + '</button>' +
+      '<input type="file" id="schedFile" accept=".json,application/json" hidden></div>';
+
+    /* VLAN */
+    html += '<div class="card"><h2>' + esc(t('vlan_title')) + '</h2><p>' + esc(t('vlan_desc')) + '</p>' +
+      '<p class="banner">' + esc(t('vlan_boundary')) + '</p>' +
+      (vlan.rows.length ? '<div class="tablewrap"><table><thead><tr><th>VLAN</th><th>' + esc(t('vlan_subnet')) +
+        '</th><th>' + esc(t('room_devices')) + '</th><th>' + esc(t('ops_coverage')) + '</th><th>' +
+        esc(t('room_score')) + '</th><th>' + esc(t('vlan_collector')) + '</th></tr></thead><tbody>' +
+        vlan.rows.map(function (r) {
+          return '<tr><td><strong>' + esc(r.id) + ' ' + esc(r.name) + '</strong><br>' + esc(r.purpose) +
+            '</td><td>' + esc(r.subnet) + '</td><td>' + r.assetCount + '</td><td>' +
+            (r.coveragePct === null ? '—' : r.coveragePct + '%') + '</td><td>' +
+            (r.score === null ? '—' : r.score) + '</td><td>' +
+            (r.uncovered ? '🔴 ' + esc(t('vlan_uncovered')) + '<br>' + esc(t('vlan_how_join')) : '🟢') +
+            '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p>' + esc(t('ops_none')) + '</p>') +
+      '<p>' + esc(t('vlan_unassigned')) + ': ' + esc(vlan.unassigned.join(', ') || '—') + '</p>' +
+      '<h3>' + esc(t('vlan_checklist')) + '</h3><ul>' + vlan.checklist.map(function (c) {
+        return '<li>' + (c.ok ? '🟢' : '🟡') + ' ' + esc(t('vlan_check_' + c.id)) + '</li>';
+      }).join('') + '</ul>' +
+      '<h3>' + esc(t('vlan_rules')) + '</h3>' +
+      (vlan.rules.length ? '<ul>' + vlan.rules.map(function (r) {
+        return '<li>VLAN ' + esc(r.fromVlan) + ' → VLAN ' + esc(r.toVlan) + ' · ' + esc(r.action) +
+          (r.issue ? ' <span class="tag high">' + esc(t('vlan_undeclared_rule')) + '</span>' : ' 🟢') +
+          (r.note ? ' · ' + esc(r.note) : '') + '</li>';
+      }).join('') + '</ul>' : '<p>' + esc(t('ops_none')) + '</p>') +
+      '<details' + (adv ? ' open' : '') + '><summary>' + esc(t('vlan_add')) + ' / ' + esc(t('vlan_rule_add')) + '</summary>' +
+      '<form id="vlanForm"><div class="grid2">' +
+      '<label>' + esc(t('vlan_id')) + '<input name="id" required inputmode="numeric"></label>' +
+      '<label>' + esc(t('vlan_name')) + '<input name="name"></label>' +
+      '<label>' + esc(t('vlan_subnet')) + '<input name="subnet" placeholder="10.10.10.0/24"></label>' +
+      '<label>' + esc(t('vlan_purpose')) + '<input name="purpose" placeholder="server/staff/guest/iot"></label></div>' +
+      '<label class="check"><input type="checkbox" name="collector"> ' + esc(t('vlan_collector')) + '</label>' +
+      '<button class="btn primary" type="submit">' + esc(t('vlan_add')) + '</button></form>' +
+      '<form id="vlanRuleForm"><div class="grid2">' +
+      '<label>' + esc(t('vlan_rule_from')) + '<input name="fromVlan" required></label>' +
+      '<label>' + esc(t('vlan_rule_to')) + '<input name="toVlan" required></label>' +
+      '<label>' + esc(t('vlan_rule_action')) + '<select name="action"><option>allow</option><option>deny</option></select></label></div>' +
+      '<label class="check"><input type="checkbox" name="declared"> ' + esc(t('vlan_rule_declared')) + '</label>' +
+      '<button class="btn primary" type="submit">' + esc(t('vlan_rule_add')) + '</button></form></details>' +
+      '<button class="btn" id="vlanTemplateBtn" type="button">' + esc(t('vlan_template')) + '</button>' +
+      '<button class="btn" id="vlanImportBtn" type="button">' + esc(t('vlan_import')) + '</button>' +
+      '<input type="file" id="vlanFile" accept=".csv,text/csv" hidden></div>';
+
+    /* Virtualization */
+    html += '<div class="card"><h2>' + esc(t('virt_title')) + '</h2><p>' + esc(t('virt_desc')) + '</p>' +
+      '<p class="banner">' + esc(t('virt_snapshot_note')) + ' ' + esc(t('virt_mgmt_note')) + '</p>' +
+      '<div class="stats">' + opsStat(virt.hostCount, t('virt_hosts')) + opsStat(virt.vmCount, t('virt_vms')) +
+      opsStat(virt.vdiCount, t('type_vdi')) + opsStat(virt.containerCount, t('virt_containers')) +
+      opsStat(virt.unclaimed.length, t('virt_flag_unclaimed')) +
+      opsStat(virt.oldSnapshots.length, t('virt_flag_snapshot_old')) + '</div>' +
+      '<h3>' + esc(t('virt_hosts')) + '</h3>' +
+      (virt.hosts.length ? '<div class="tablewrap"><table><thead><tr><th>' + esc(t('col_name')) + '</th><th>' +
+        esc(t('virt_hypervisor')) + '</th><th>' + esc(t('virt_support_until')) + '</th><th>VM</th><th>' +
+        esc(t('ops_flags')) + '</th></tr></thead><tbody>' + virt.hosts.map(function (h) {
+          return '<tr><td><strong>' + esc(h.name) + '</strong><br>VLAN ' + esc(h.vlanId || '—') +
+            '</td><td>' + esc(h.hypervisor) + ' ' + esc(h.hypervisorVersion) + '</td><td>' +
+            esc(h.supportUntil || '—') + '</td><td>' + h.vmCount + ' (' + h.criticalVmCount + ' ' +
+            esc(t('virt_critical_vms')) + ')</td><td>' + flagTags(h.flags, 'virt_flag_') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p>' + esc(t('ops_none')) + '</p>') +
+      (virt.singleHostRisk.length ? '<p class="banner">' + esc(t('virt_single_host_note')) + '</p>' : '') +
+      '<h3>' + esc(t('virt_vms')) + ' · ' + esc(t('virt_sprawl')) + '</h3>' +
+      (virt.vms.length ? '<div class="tablewrap"><table><thead><tr><th>' + esc(t('col_name')) + '</th><th>' +
+        esc(t('virt_host')) + '</th><th>VLAN / ' + esc(t('virt_portgroup')) + '</th><th>' +
+        esc(t('virt_snapshot_age')) + '</th><th>' + esc(t('virt_backup')) + '</th><th>' +
+        esc(t('ops_flags')) + '</th></tr></thead><tbody>' + virt.vms.map(function (v) {
+          return '<tr><td><strong>' + esc(v.name) + '</strong><br>' + esc(t('type_' + v.type)) + ' · ' +
+            esc(v.powerState || '—') + ' · ' + esc(v.owner || t('virt_flag_unclaimed')) + '</td><td>' +
+            esc(v.hostName || '—') + '</td><td>VLAN ' + esc(v.vlanId || '—') + '<br>' +
+            esc([v.vswitch, v.portGroup].filter(Boolean).join(' / ')) + '</td><td>' +
+            (v.snapshotAgeDays == null ? '—' : v.snapshotAgeDays) + '</td><td>' +
+            (v.backupScheduled === true ? '🟢 ' + esc(v.lastBackup || '') :
+              v.backupScheduled === false ? '🔴' : '—') + '</td><td>' +
+            flagTags(v.flags, 'virt_flag_') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p>' + esc(t('ops_none')) + '</p>') +
+      '<h3>' + esc(t('virt_containers')) + '</h3>' +
+      (virt.containers.length ? '<ul>' + virt.containers.map(function (c) {
+        return '<li><strong>' + esc(c.name) + '</strong> · ' + esc(c.image) + ' · ' +
+          esc(t('virt_image_age')) + ' ' + (c.imageAgeDays == null ? '—' : c.imageAgeDays) + ' ' +
+          flagTags(c.flags, 'virt_flag_') + '</li>';
+      }).join('') + '</ul>' : '<p>' + esc(t('ops_none')) + '</p>') +
+      '<p class="muted">' + esc(t('virt_api_guide')) + '</p>' +
+      '<button class="btn primary" id="virtImportBtn" type="button">' + esc(t('virt_import')) + '</button>' +
+      '<input type="file" id="virtFile" accept=".csv,.json,text/csv,application/json" hidden>' +
+      '<div>' + ['hyperv', 'vmware', 'proxmox', 'xcpng', 'container'].map(function (kind) {
+        return '<button class="btn" data-virt-template="' + kind + '" type="button">' +
+          esc(t('virt_template_' + kind)) + '</button>';
+      }).join('') + '</div></div>';
+
+    /* Accuracy + SLA */
+    html += '<div class="card"><h2>' + esc(t('ops_coverage')) + ' / ' + esc(t('ops_sla')) + '</h2>' +
+      '<div class="stats">' + opsStat(cov.covered + '/' + cov.total, t('ops_covered')) +
+      opsStat(cov.uncovered, t('ops_uncovered')) +
+      opsStat(sla.patchRate === null ? '—' : sla.patchRate + '%', t('ops_patch_rate')) +
+      opsStat(exc.expired.length + '/' + exc.expiringSoon.length, t('ops_exceptions')) + '</div>' +
+      '<p>' + esc(t('ops_uncovered')) + ': ' + esc(cov.uncoveredNames.join(', ') || '—') + '</p>' +
+      '<h3>' + esc(t('ops_rescan')) + '</h3><p>' + (rescan.available ?
+        esc(t('ops_new')) + ' ' + rescan.newCount + ' · ' + esc(t('ops_fixed')) + ' ' + rescan.fixedCount +
+        ' · ' + esc(t('ops_persistent')) + ' ' + rescan.persistentCount : esc(t('ops_rescan_need'))) + '</p>' +
+      '<h3>' + esc(t('ops_confidence')) + '</h3><ul>' + topFindings.slice(0, 5).map(function (f) {
+        var a = assetById(f.assetId);
+        var c = SP.findingConfidence(f, a);
+        return '<li>' + esc(findingTitle(f)) + (a ? ' — ' + esc(a.name) : '') + ': <strong>' +
+          c.score + '</strong> (' + esc(c.level) + ')</li>';
+      }).join('') + '</ul>' +
+      '<h3>' + esc(t('ops_exceptions')) + '</h3><p>' + esc(t('ops_exp_expired')) + ': ' + exc.expired.length +
+      ' · ' + esc(t('ops_exp_soon')) + ': ' + exc.expiringSoon.length + '</p>' +
+      '<h3>' + esc(t('ops_sla')) + '</h3><p class="muted">' + esc(t('ops_sla_desc')) + '</p><div class="grid2">' +
+      ['critical', 'high', 'medium', 'low'].map(function (sev) {
+        return '<div class="field"><label>' + esc(t('sev_' + sev)) + ' · ' + esc(t('ops_sla_days')) +
+          '</label><input type="number" min="1" max="730" data-sla-days="' + sev + '" value="' +
+          sla.days[sev] + '"></div>';
+      }).join('') + '</div>' +
+      (sla.overdue.length ? '<ul>' + sla.overdue.slice(0, 10).map(function (r) {
+        return '<li>🔴 [' + esc(t('sev_' + r.severity)) + '] ' + esc(r.code) + ' — ' + esc(r.assetName) +
+          ' · ' + esc(t('ops_due')) + ' ' + esc(r.due) + ' · ' + esc(r.owner || t('ops_owner')) + '</li>';
+      }).join('') + '</ul>' : '<p>🟢 ' + esc(t('ops_none')) + '</p>') +
+      '<p class="muted">' + esc(t('rep_trend')) + ': ' + sla.trend.map(function (x) {
+        return esc(x.date) + '=' + esc(x.score == null ? '—' : x.score);
+      }).join(' · ') + '</p></div>';
+
+    /* Discovery/shadow + exposure + SBOM */
+    html += '<div class="card"><h2>' + esc(t('ops_discovery')) + '</h2>' +
+      '<p>' + esc(t('ops_new_devices')) + ': ' + disc.newDevices.length + ' · ' + esc(t('ops_shadow')) +
+      ': ' + disc.shadowIt.length + ' (' + esc(t('ops_unapproved')) + ' ' + disc.unapprovedShadow.length + ')</p>' +
+      (disc.shadowIt.length ? '<ul>' + disc.shadowIt.map(function (x) {
+        return '<li>' + (x.approved ? '🟢' : '🔴') + ' ' + esc(x.name) + ' · ' + esc(x.kind) +
+          ' · ' + esc(x.owner || '—') + ' · ' + esc(t(x.approved ? 'ops_approved' : 'ops_unapproved')) + '</li>';
+      }).join('') + '</ul>' : '') +
+      '<form id="shadowForm"><div class="grid2"><label>' + esc(t('ops_shadow_name')) +
+      '<input name="name" required></label><label>' + esc(t('ops_shadow_kind')) +
+      '<input name="kind" value="cloud"></label><label>' + esc(t('ops_shadow_owner')) +
+      '<input name="owner"></label></div><label class="check"><input type="checkbox" name="approved"> ' +
+      esc(t('ops_shadow_approved_chk')) + '</label><button class="btn primary" type="submit">' +
+      esc(t('ops_shadow_add')) + '</button></form></div>';
+
+    html += '<div class="card"><h2>' + esc(t('ops_exposure')) + '</h2><p class="muted">' +
+      esc(t('ops_exposure_desc')) + '</p>' +
+      (expo.rows.length ? '<div class="tablewrap"><table><thead><tr><th>' + esc(t('ops_domain')) +
+        '</th><th>' + esc(t('exp_ssl_days')) + '</th><th>SPF/DKIM/DMARC</th><th>' +
+        esc(t('exp_issues')) + '</th></tr></thead><tbody>' + expo.rows.map(function (r) {
+          return '<tr><td><strong>' + esc(r.domain) + '</strong><br>' + esc(t('ops_public_ports')) +
+            ': ' + esc((r.publicPorts || []).join(', ')) + '</td><td>' +
+            (r.sslDays === null ? '—' : r.sslDays) + '<br>' + esc(r.sslExpires) + '</td><td>' +
+            [r.spf, r.dkim, r.dmarc].map(function (x) { return x ? '🟢' : '🔴'; }).join(' ') +
+            '</td><td>' + r.issues.map(function (i) {
+              return '<span class="tag high">' + esc(t('exp_issue_' + i)) + '</span>';
+            }).join(' ') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p>' + esc(t('ops_none')) + '</p>') +
+      '<ul><li>' + esc(t('exp_guide_ssl')) + '</li><li>' + esc(t('exp_guide_dns')) +
+      '</li><li>' + esc(t('exp_guide_ports')) + '</li></ul>' +
+      '<form id="domainForm"><div class="grid2"><label>' + esc(t('ops_domain')) +
+      '<input name="domain" required placeholder="example.edu.hk"></label><label>' +
+      esc(t('ops_ssl_expires')) + '<input name="sslExpires" type="date"></label><label>' +
+      esc(t('ops_public_ports')) + '<input name="publicPorts" placeholder="443,8443"></label><label>' +
+      esc(t('ops_declared_ports')) + '<input name="declaredPorts" placeholder="443"></label></div>' +
+      ['spf', 'dkim', 'dmarc'].map(function (k) {
+        return '<label class="check"><input type="checkbox" name="' + k + '"> ' + esc(t('exp_' + k)) + '</label>';
+      }).join('') + '<button class="btn primary" type="submit">' + esc(t('ops_domain_add')) + '</button></form></div>';
+
+    var precise = SP.matchSoftwareVulns(state.software, state.vulns);
+    html += '<div class="card"><h2>' + esc(t('ops_sbom')) + '</h2><p class="muted">' + esc(t('ops_sbom_desc')) +
+      '</p><div class="stats">' + opsStat(sbom.total, t('ops_software')) +
+      opsStat(sbom.flagged.length, t('ops_flagged')) + opsStat(precise.length, t('intel_confidence')) + '</div>' +
+      (sbom.rows.length ? '<div class="tablewrap"><table><thead><tr><th>' + esc(t('ops_software')) +
+        '</th><th>' + esc(t('ops_version')) + '</th><th>' + esc(t('ops_asset')) + '</th><th>' +
+        esc(t('ops_flags')) + '</th></tr></thead><tbody>' + sbom.rows.slice(0, 30).map(function (r) {
+          return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.version) + '</td><td>' +
+            esc((assetById(r.assetId) || {}).name || r.assetId) + '</td><td>' +
+            r.flags.map(function (f) { return '<span class="tag high">' + esc(t('sbom_flag_' + f)) + '</span>'; }).join(' ') +
+            (r.vulnIds.length ? '<br>' + esc(r.vulnIds.join(', ')) : '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p>' + esc(t('ops_none')) + '</p>') +
+      '<button class="btn primary" id="sbomImportBtn" type="button">' + esc(t('ops_sbom_import')) + '</button>' +
+      '<input type="file" id="sbomFile" accept=".csv,text/csv" hidden></div>';
+
+    /* Weekly summary + search/bulk + shortcuts */
+    html += '<div class="card"><h2>' + esc(t('ops_notify')) + '</h2><p class="muted">' + esc(t('ops_notify_desc')) +
+      '</p><div class="stats">' + opsStat(weekly.score === null ? '—' : weekly.score, t('score_label')) +
+      opsStat(weekly.openFindings, t('findings_count')) + opsStat(weekly.overdue, t('ops_overdue')) +
+      opsStat(weekly.backupOverdue, t('guard_overdue')) + '</div>' +
+      '<button class="btn primary" id="weeklyGen" type="button">' + esc(t('ops_weekly_gen')) + '</button>' +
+      '<button class="btn" id="weeklyCopy" type="button">' + esc(t('ops_copy')) + '</button>' +
+      '<button class="btn" id="weeklyPrint" type="button">' + esc(t('ops_print')) + '</button>' +
+      '<div class="field"><label>' + esc(t('ops_weekly_text')) + '</label>' +
+      '<textarea id="weeklyText" rows="9" style="width:100%">' + esc(weeklyText) + '</textarea></div></div>';
+
+    html += '<div class="card"><h2>' + esc(t('ops_search')) + '</h2>' +
+      '<div class="field"><label>' + esc(t('ops_search')) + '</label><input type="search" id="opsSearch" value="' +
+      esc(opsQuery) + '" placeholder="' + esc(t('ops_search_ph')) + '"></div>' +
+      '<p class="muted">' + esc(t('ops_total')) + ': ' + found.total + ' · ' + esc(t('ops_page')) + ' ' +
+      found.page + '/' + found.pages + '</p>' +
+      '<button class="btn" id="opsPrev" type="button"' + (found.page <= 1 ? ' disabled' : '') + '>' + esc(t('ops_prev')) + '</button>' +
+      '<button class="btn" id="opsNext" type="button"' + (found.page >= found.pages ? ' disabled' : '') + '>' + esc(t('ops_next')) + '</button>' +
+      assetTable(adv, found.items) +
+      '<h3>' + esc(t('ops_bulk_owner')) + '</h3><p class="muted">' + esc(t('ops_bulk_hint')) + '</p>' +
+      '<div class="grid2"><div class="field"><label>' + esc(t('ops_owner')) +
+      '<input type="text" id="bulkOwner"></label></div><div class="field"><label>' + esc(t('ops_bulk_due')) +
+      '<input type="date" id="bulkDue"></label></div></div>' +
+      sla.rows.filter(function (r) { return !r.done; }).slice(0, 20).map(function (r) {
+        return '<label class="check"><input type="checkbox" data-bulk-sig="' + esc(r.signature) + '"> <span>[' +
+          esc(t('sev_' + r.severity)) + '] ' + esc(r.code) + ' — ' + esc(r.assetName) + ' · ' +
+          esc(t('ops_due')) + ' ' + esc(r.due) + '</span></label>';
+      }).join('') +
+      '<button class="btn primary" id="bulkApply" type="button">' + esc(t('ops_bulk_apply')) + '</button>' +
+      '<h3>' + esc(t('ops_shortcuts')) + '</h3><ul>' + SP.SHORTCUTS.map(function (x) {
+        return '<li><strong>' + esc(x.keys) + '</strong> — ' + esc(t(x.actionKey)) + '</li>';
+      }).join('') + '</ul></div>';
+
+    /* Vulnerability DB health + import */
+    html += '<div class="card"><h2>' + esc(t('intel_db_title')) + '</h2><p>' + esc(t('intel_db_desc')) + '</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>' + esc(t('intel_source')) + '</th><th>' +
+      esc(t('intel_count')) + '</th><th>' + esc(t('intel_fresh')) + '</th><th>' + esc(t('intel_last_ok')) +
+      '</th><th>' + esc(t('intel_coverage')) + '</th><th>' + esc(t('intel_licence')) + '</th></tr></thead><tbody>' +
+      db.map(function (x) {
+        return '<tr><td><strong>' + esc(x.name) + '</strong><br>' +
+          esc(t(x.verified ? 'intel_verified' : 'intel_unverified')) + ' · ' + esc(x.connected) +
+          '</td><td>' + x.count + '</td><td>' + esc(x.freshness) + '</td><td>' +
+          esc(x.lastSuccess || '—') + '</td><td>' + esc(x.coverage) + '<br><span class="muted">' +
+          esc(x.update) + '</span></td><td>' + esc(x.licence) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<h3>' + esc(t('intel_import')) + '</h3><p class="muted">' + esc(t('intel_import_desc')) + '</p>' +
+      '<button class="btn primary" id="intelImportBtn" type="button">' + esc(t('intel_import')) + '</button>' +
+      '<input type="file" id="intelFile" accept=".json,.csv,.xml,.rss,application/json,text/csv,text/xml" hidden>' +
+      '<button class="btn" id="intelPackExport" type="button">' + esc(t('intel_offline_export')) + '</button>' +
+      '<button class="btn" id="intelPackImportBtn" type="button">' + esc(t('intel_pack_import')) + '</button>' +
+      '<input type="file" id="intelPackFile" accept=".json,application/json" hidden></div>';
+    return html;
+  }
+  function mergeAssets(incoming) {
+    var added = 0, changed = 0;
+    (incoming || []).forEach(function (a) {
+      var i = state.assets.findIndex(function (x) { return x.id === a.id; });
+      if (i >= 0) {
+        if (!a.roomId && state.assets[i].roomId) a.roomId = state.assets[i].roomId;
+        state.assets[i] = a; changed++;
+      } else { state.assets.push(a); added++; }
+    });
+    state.diagrams = {};
+    return { added: added, changed: changed };
+  }
+  function intelSourceId(vulns, fallback) {
+    var src = ((vulns && vulns[0] && vulns[0].source) || fallback || '').toLowerCase();
+    if (src.indexOf('kev') >= 0) return 'kev';
+    if (src.indexOf('nvd') >= 0) return 'nvd';
+    if (src.indexOf('osv') >= 0) return 'osv';
+    if (src.indexOf('github') >= 0) return 'ghsa';
+    if (src.indexOf('msrc') >= 0 || src.indexOf('microsoft') >= 0) return 'msrc';
+    if (src.indexOf('ubuntu') >= 0) return 'ubuntu';
+    if (src.indexOf('red hat') >= 0 || src.indexOf('csaf') >= 0) return 'redhat';
+    if (src.indexOf('hkcert') >= 0) return 'hkcert';
+    return fallback || 'scanner';
+  }
+  function importIntelText(text, filename) {
+    ensureOps();
+    var name = String(filename || '').toLowerCase();
+    var trimmed = String(text || '').trim();
+    var incoming = null, sourceId = '';
+    if (/epss/.test(name) || /^#.*epss/i.test(trimmed) || /^cve\s*,\s*epss/i.test(trimmed)) {
+      var map = SP.parseEPSS(text);
+      state.vulns = SP.applyEPSS(state.vulns, map);
+      state.intelSources.epss = { count: Object.keys(map).length, fetchedAt: new Date().toISOString() };
+      return { added: 0, merged: Object.keys(map).length, total: state.vulns.length };
+    }
+    if (trimmed[0] === '<') {
+      if (/hkcert|<rss|<channel/i.test(trimmed)) { incoming = SP.parseHKCERTRss(text); sourceId = 'hkcert'; }
+      else incoming = SP.parseScannerReport(text, filename);
+    } else if (/\.csv$/i.test(name)) {
+      incoming = SP.parseScannerReport(text, filename);
+    } else {
+      var json = JSON.parse(text);
+      if (json && json.kind === 'intel-offline-pack') return SP.importIntelPack(state, json);
+      if (json && Array.isArray(json.vulnerabilities) && json.vulnerabilities[0] && json.vulnerabilities[0].cveID) {
+        incoming = SP.parseKEV(json); sourceId = 'kev';
+      } else if (json && Array.isArray(json.vulnerabilities) && json.vulnerabilities[0] && json.vulnerabilities[0].cve) {
+        incoming = SP.parseNVD(json); sourceId = 'nvd';
+      } else if (json && json.Vulnerability) { incoming = SP.parseMSRC(json); sourceId = 'msrc'; }
+      else if (json && json.document && json.vulnerabilities) { incoming = SP.parseCSAF(json); sourceId = 'redhat'; }
+      else if (json && ((json.data && json.data.securityAdvisories) || json.advisories)) {
+        incoming = SP.parseGHSA(json); sourceId = 'ghsa';
+      } else if (json && json.data && json.data.affected_items) incoming = SP.parseWazuhJSON(json);
+      else if (json && (json.vulns || (Array.isArray(json) && json[0] && (json[0].affected || json[0].aliases)))) {
+        incoming = SP.parseOSV(json); sourceId = 'osv';
+      } else if (json && Array.isArray(json.data) && json.data[0] && json.data[0].epss != null) {
+        var emap = SP.parseEPSS(json);
+        state.vulns = SP.applyEPSS(state.vulns, emap);
+        state.intelSources.epss = { count: Object.keys(emap).length, fetchedAt: new Date().toISOString() };
+        return { added: 0, merged: Object.keys(emap).length, total: state.vulns.length };
+      } else incoming = SP.parseScannerReport(text, filename);
+    }
+    var result = SP.mergeVulns(state.vulns, incoming || []);
+    state.vulns = result.vulns;
+    sourceId = intelSourceId(incoming, sourceId);
+    if (SP.VULN_SOURCE_REGISTRY.some(function (x) { return x.id === sourceId; })) {
+      state.intelSources[sourceId] = { count: (incoming || []).length, fetchedAt: new Date().toISOString() };
+    }
+    state.intelMeta = { source: sourceId, fetchedAt: new Date().toISOString() };
+    return result;
+  }
+  function bindOps() {
+    ensureOps();
+    Array.prototype.forEach.call(document.querySelectorAll('[data-score-weight]'), function (el) {
+      el.addEventListener('change', function () {
+        state.scoreWeights = state.scoreWeights || {};
+        state.scoreWeights[el.getAttribute('data-score-weight')] = Number(el.value);
+        render();
+      });
+    });
+    var schedScope = $('schedScope'), schedScopeId = $('schedScopeId');
+    if (schedScope) schedScope.addEventListener('change', function () {
+      state.scheduledScan.scope = schedScope.value; render();
+    });
+    if (schedScopeId) schedScopeId.addEventListener('change', function () {
+      state.scheduledScan.scopeId = schedScopeId.value; render();
+    });
+    var runNow = $('schedRunNow');
+    if (runNow) runNow.addEventListener('click', function () {
+      var result = SP.runScheduledScan(state, { trigger: state.sync.mode === 'central' ? 'central' : 'standalone' });
+      opsMsg = t('sched_status_ok') + ' · ' + t('score_title') + ' ' + result.record.score;
+      render();
+    });
+    var noticeCopy = $('schedNoticeCopy');
+    if (noticeCopy) noticeCopy.addEventListener('click', function () {
+      var notice = SP.scanNoticeTemplate(state);
+      var text = notice.lines.map(function (k) { return t(k); }).join('\n');
+      if (navigator.clipboard) navigator.clipboard.writeText(text);
+      opsMsg = t('ops_msg_ok'); render();
+    });
+    function popupBind(id, fn) { var el = $(id); if (el) el.addEventListener('change', function () { fn(el); render(); }); }
+    popupBind('popupEnabled', function (el) { state.popupSettings.enabled = el.checked; });
+    popupBind('popupQuiet', function (el) {
+      state.popupSettings.quietTemplate = el.value;
+      var q = SP.QUIET_TEMPLATES[el.value] || {};
+      state.popupSettings.quietStart = q.start || ''; state.popupSettings.quietEnd = q.end || '';
+    });
+    popupBind('popupSnooze', function (el) { state.popupSettings.snoozeMinutes = Number(el.value); SP.ensurePopup(state); });
+    popupBind('popupCap', function (el) { state.popupSettings.dailyCap = Number(el.value); SP.ensurePopup(state); });
+    popupBind('popupLowStimulus', function (el) { state.popupSettings.lowStimulusOnlyBell = el.checked; });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-popup-cat]'), function (el) {
+      el.addEventListener('change', function () {
+        state.popupSettings.categories[el.getAttribute('data-popup-cat')] = el.checked; render();
+      });
+    });
+    function on(id, event, fn) { var el = $(id); if (el) el.addEventListener(event, fn); }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sched-preset]'), function (b) {
+      b.addEventListener('click', function () {
+        state.scheduleSettings = SP.applySchedulePreset(state.scheduleSettings,
+          b.getAttribute('data-sched-preset'), state.orgType);
+        opsMsg = t('ops_msg_ok'); render();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sched-task]'), function (el) {
+      el.addEventListener('change', function () {
+        var task = state.scheduleSettings.tasks[el.getAttribute('data-sched-task')];
+        var field = el.getAttribute('data-sched-field');
+        task[field] = field === 'enabled' ? el.checked :
+          (field === 'weekday' || field === 'jitterMinutes') ? Number(el.value) : el.value;
+        state.scheduleSettings = SP.clampScheduleSettings(state.scheduleSettings);
+        state.scheduleSettings.preset = 'custom'; render();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sched-rate]'), function (el) {
+      el.addEventListener('change', function () {
+        var field = el.getAttribute('data-sched-rate');
+        state.scheduleSettings.rate[field] = field === 'scanIntensity' ? el.value : Number(el.value);
+        state.scheduleSettings = SP.clampScheduleSettings(state.scheduleSettings);
+        state.scheduleSettings.preset = 'custom'; render();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sched-source]'), function (el) {
+      el.addEventListener('change', function () {
+        state.scheduleSettings.rate.sourceIntervalSec[el.getAttribute('data-sched-source')] = Number(el.value);
+        state.scheduleSettings = SP.clampScheduleSettings(state.scheduleSettings);
+        state.scheduleSettings.preset = 'custom'; opsMsg = t('sched_rate_limit_note'); render();
+      });
+    });
+    on('schedExport', 'click', function () {
+      download('shieldposture-schedule-settings.json',
+        JSON.stringify(SP.exportScheduleSettings(state.scheduleSettings), null, 2), 'application/json');
+    });
+    on('schedImportBtn', 'click', function () { $('schedFile').click(); });
+    on('schedFile', 'change', function () {
+      var file = $('schedFile').files[0]; if (!file) return;
+      file.text().then(function (text) {
+        state.scheduleSettings = SP.importScheduleSettings(JSON.parse(text), state.orgType);
+        opsMsg = t('ops_msg_ok'); render();
+      }).catch(function () { opsMsg = t('ops_msg_fail'); render(); });
+    });
+    on('vlanForm', 'submit', function (ev) {
+      ev.preventDefault(); var fd = new FormData(ev.target);
+      var row = { id: String(fd.get('id')), name: fd.get('name') || '', subnet: fd.get('subnet') || '',
+        purpose: fd.get('purpose') || '', collector: !!fd.get('collector') };
+      var i = state.vlans.findIndex(function (x) { return String(x.id) === row.id; });
+      if (i >= 0) state.vlans[i] = row; else state.vlans.push(row);
+      opsMsg = t('ops_msg_ok'); render();
+    });
+    on('vlanRuleForm', 'submit', function (ev) {
+      ev.preventDefault(); var fd = new FormData(ev.target);
+      state.vlanRules.push({ fromVlan: fd.get('fromVlan'), toVlan: fd.get('toVlan'),
+        action: fd.get('action'), declared: !!fd.get('declared') });
+      opsMsg = t('ops_msg_ok'); render();
+    });
+    on('vlanTemplateBtn', 'click', function () {
+      download('shieldposture-vlans.csv', SP.vlanTemplate(), 'text/csv');
+    });
+    on('vlanImportBtn', 'click', function () { $('vlanFile').click(); });
+    on('vlanFile', 'change', function () {
+      var file = $('vlanFile').files[0]; if (!file) return;
+      file.text().then(function (text) {
+        SP.parseVlanCSV(text).forEach(function (row) {
+          var i = state.vlans.findIndex(function (x) { return String(x.id) === row.id; });
+          if (i >= 0) state.vlans[i] = row; else state.vlans.push(row);
+        });
+        opsMsg = t('ops_msg_ok'); render();
+      }).catch(function () { opsMsg = t('ops_msg_fail'); render(); });
+    });
+    on('virtImportBtn', 'click', function () { $('virtFile').click(); });
+    on('virtFile', 'change', function () {
+      var file = $('virtFile').files[0]; if (!file) return;
+      file.text().then(function (text) {
+        var result;
+        if (/\.json$/i.test(file.name) || text.trim()[0] === '{' || text.trim()[0] === '[') {
+          var parsed = SP.parseVirtualizationJSON(text);
+          result = mergeAssets(parsed.assets);
+          (parsed.vlans || []).forEach(function (row) {
+            var i = state.vlans.findIndex(function (x) { return String(x.id) === String(row.id); });
+            if (i >= 0) state.vlans[i] = row; else state.vlans.push(row);
+          });
+          state.vlanRules = state.vlanRules.concat(parsed.vlanRules || []);
+        } else result = mergeAssets(SP.parseVirtualizationCSV(text));
+        opsMsg = t('intel_import_result') + ': +' + result.added + ' / ' + result.changed;
+        render();
+      }).catch(function () { opsMsg = t('ops_msg_fail'); render(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-virt-template]'), function (b) {
+      b.addEventListener('click', function () {
+        var kind = b.getAttribute('data-virt-template');
+        download('shieldposture-virtualization-' + kind + '.csv',
+          SP.virtualizationTemplate(kind), 'text/csv');
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sla-days]'), function (el) {
+      el.addEventListener('change', function () {
+        state.slaDays[el.getAttribute('data-sla-days')] =
+          Math.max(1, Math.min(730, Number(el.value) || 30));
+        render();
+      });
+    });
+    on('shadowForm', 'submit', function (ev) {
+      ev.preventDefault(); var fd = new FormData(ev.target);
+      state.shadowIt.push({ name: fd.get('name'), kind: fd.get('kind') || 'cloud',
+        owner: fd.get('owner') || '', approved: !!fd.get('approved') });
+      render();
+    });
+    on('domainForm', 'submit', function (ev) {
+      ev.preventDefault(); var fd = new FormData(ev.target);
+      function ports(name) {
+        return String(fd.get(name) || '').split(/[,;\s]+/).filter(Boolean).map(Number);
+      }
+      state.domains.push({ domain: fd.get('domain'), sslExpires: fd.get('sslExpires') || '',
+        spf: !!fd.get('spf'), dkim: !!fd.get('dkim'), dmarc: !!fd.get('dmarc'),
+        publicPorts: ports('publicPorts'), declaredPorts: ports('declaredPorts') });
+      render();
+    });
+    on('sbomImportBtn', 'click', function () { $('sbomFile').click(); });
+    on('sbomFile', 'change', function () {
+      var file = $('sbomFile').files[0]; if (!file) return;
+      file.text().then(function (text) {
+        SP.parseSoftwareCSV(text).forEach(function (row) {
+          var i = state.software.findIndex(function (x) { return x.id === row.id; });
+          if (i >= 0) state.software[i] = row; else state.software.push(row);
+        });
+        opsMsg = t('ops_msg_ok'); render();
+      }).catch(function () { opsMsg = t('ops_msg_fail'); render(); });
+    });
+    on('weeklyGen', 'click', function () {
+      var w = SP.weeklySummary(state);
+      weeklyText = [t('notify_subject'), t('score_label') + ': ' + (w.score === null ? '—' : w.score),
+        t('ops_coverage') + ': ' + (w.coveragePct === null ? '—' : w.coveragePct + '%'),
+        t('findings_count') + ': ' + w.openFindings,
+        t('ops_overdue') + ': ' + w.overdue + ' · ' + t('ops_escalate') + ': ' + w.escalate,
+        t('guard_overdue') + ': ' + w.backupOverdue,
+        t('centre_incidents') + ': ' + w.openIncidents]
+        .concat((w.top5 || []).map(function (x, i) {
+          return (i + 1) + '. ' + findingTitle({ code: x.code, title: x.assetName }) + ' — ' + (x.assetName || '');
+        })).join('\n');
+      render();
+    });
+    on('weeklyCopy', 'click', function () {
+      var el = $('weeklyText');
+      if (el) {
+        el.select();
+        if (navigator.clipboard) navigator.clipboard.writeText(el.value);
+        else document.execCommand('copy');
+      }
+      opsMsg = t('ops_msg_ok'); render();
+    });
+    on('weeklyPrint', 'click', function () {
+      var area = document.getElementById('printArea');
+      if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
+      area.innerHTML = '<pre style="white-space:pre-wrap;font-family:sans-serif;line-height:1.7">' +
+        esc($('weeklyText') ? $('weeklyText').value : weeklyText) + '</pre>';
+      document.body.classList.add('printing'); window.print();
+      setTimeout(function () { document.body.classList.remove('printing'); }, 500);
+    });
+    var search = $('opsSearch');
+    if (search) search.addEventListener('input', function () {
+      opsQuery = search.value; opsPage = 1; var pos = search.selectionStart; render();
+      var next = $('opsSearch'); if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    });
+    on('opsPrev', 'click', function () { opsPage--; render(); });
+    on('opsNext', 'click', function () { opsPage++; render(); });
+    on('bulkApply', 'click', function () {
+      var sigs = Array.prototype.map.call(
+        document.querySelectorAll('[data-bulk-sig]:checked'),
+        function (c) { return c.getAttribute('data-bulk-sig'); });
+      var n = SP.bulkAssign(state, sigs, $('bulkOwner').value.trim(), $('bulkDue').value);
+      opsMsg = t('ops_msg_ok') + ' ' + n; render();
+    });
+    on('intelImportBtn', 'click', function () { $('intelFile').click(); });
+    on('intelFile', 'change', function () {
+      var file = $('intelFile').files[0]; if (!file) return;
+      file.text().then(function (text) {
+        var result = importIntelText(text, file.name);
+        opsMsg = t('intel_import_result') + ': ' + t('intel_added') + ' ' + result.added +
+          ' · ' + t('intel_merged') + ' ' + result.merged;
+        render();
+      }).catch(function () { opsMsg = t('ops_msg_fail'); render(); });
+    });
+    on('intelPackExport', 'click', function () {
+      download('shieldposture-intel-offline-pack.json',
+        JSON.stringify(SP.intelOfflinePack(state), null, 2), 'application/json');
+    });
+    on('intelPackImportBtn', 'click', function () { $('intelPackFile').click(); });
+    on('intelPackFile', 'change', function () {
+      var file = $('intelPackFile').files[0]; if (!file) return;
+      file.text().then(function (text) {
+        var result = importIntelText(text, file.name);
+        opsMsg = t('intel_import_result') + ': ' + t('intel_added') + ' ' + result.added +
+          ' · ' + t('intel_merged') + ' ' + result.merged;
+        render();
+      }).catch(function () { opsMsg = t('ops_msg_fail'); render(); });
+    });
+  }
+
+var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan, assets: viewAssets, vulns: viewVulns, patch: viewPatch, network: viewNetwork,
     cloud: viewCloud, ai: viewAI, report: viewReport, learn: viewLearn, guard: viewGuard, settings: viewSettings, help: viewHelp };
 
   function recordHistory() {
@@ -1113,6 +2288,7 @@
   }
 
   function bindView() {
+    bindDevices(); bindOps();
     /* v1.2.1/v1.3.0 bindings */
     Array.prototype.forEach.call(document.querySelectorAll('[data-centre]'), function (b) {
       b.addEventListener('click', function () { centreView = b.getAttribute('data-centre'); render(); });
@@ -1430,6 +2606,19 @@
         diagSel = null; render();
       });
     });
+    var assetSearch = $('assetSearch');
+    if (assetSearch) assetSearch.addEventListener('input', function () {
+      assetQuery = assetSearch.value; assetPage = 1; var pos = assetSearch.selectionStart; render();
+      var next = $('assetSearch'); if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    });
+    var assetPrev = $('assetPrev'); if (assetPrev) assetPrev.addEventListener('click', function () { assetPage--; render(); });
+    var assetNext = $('assetNext'); if (assetNext) assetNext.addEventListener('click', function () { assetPage++; render(); });
+    var vlanSel = $('vlanFilterSel');
+    if (vlanSel) vlanSel.addEventListener('change', function () {
+      diagFilter = vlanSel.value ? { mode: 'vlan', roomId: '', floor: '', site: '', vlanId: vlanSel.value }
+        : { mode: 'all', roomId: '', floor: '', site: '', vlanId: '' };
+      render();
+    });
     var floorSel = $('floorFilterSel');
     if (floorSel) floorSel.addEventListener('change', function () {
       if (!floorSel.value) diagFilter = { mode: 'all', roomId: '', floor: '', site: '' };
@@ -1683,7 +2872,7 @@
     $('assetForm').innerHTML =
       '<div class="field"><label>' + esc(t('add_name')) + '</label><input type="text" name="name" required></div>' +
       '<div class="grid2"><div class="field"><label>' + esc(t('add_type')) + '</label><select name="type">' +
-      ['network', 'windows', 'linux', 'macos', 'cloud', 'web'].map(function (k) {
+      ['network', 'windows', 'linux', 'macos', 'cloud', 'web', 'host', 'vm', 'container', 'vdi'].map(function (k) {
         return '<option value="' + k + '">' + esc(t('type_' + k)) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label>' + esc(t('add_host')) + '</label><input type="text" name="host"></div>' +
       '<div class="field"><label>' + esc(t('add_os')) + '</label><input type="text" name="os"></div>' +
@@ -1696,6 +2885,10 @@
       ynField('encryption', 'chk_encryption') + ynField('backup', 'chk_backup') + ynField('mfa', 'chk_mfa') +
       ynField('eol', 'chk_eol') + '</div>' +
       '<div class="field"><label>' + esc(t('room_pick')) + '</label><select name="roomId">' + roomOptions('') + '</select></div>' +
+      '<div class="grid2"><div class="field"><label>' + esc(t('vlan_id')) + '</label><input type="text" name="vlanId" inputmode="numeric"></div>' +
+      '<div class="field"><label>' + esc(t('vlan_name')) + '</label><input type="text" name="vlanName"></div>' +
+      '<div class="field"><label>' + esc(t('vlan_subnet')) + '</label><input type="text" name="subnet"></div>' +
+      '<div class="field"><label>' + esc(t('virt_host')) + ' ID</label><input type="text" name="hostId"></div></div>' +
       '<div class="field"><label>' + esc(t('chk_ports')) + '</label><input type="text" name="ports" placeholder="22, 443"></div>' +
       '<button class="btn primary" type="submit">' + esc(t('btn_save')) + '</button>' +
       '<button class="btn" type="button" id="assetCancel">' + esc(t('btn_cancel')) + '</button>';
@@ -1708,7 +2901,7 @@
     var fd = new FormData(ev.target);
     function yn(name) { var v = fd.get(name); return v === 'yes' ? true : (v === 'no' ? false : null); }
     var a = SP.normalizeAsset({
-      name: fd.get('name'), type: fd.get('type'), os: fd.get('os'), version: fd.get('version'), host: fd.get('host'), roomId: fd.get('roomId') || '',
+      name: fd.get('name'), type: fd.get('type'), os: fd.get('os'), version: fd.get('version'), host: fd.get('host'), roomId: fd.get('roomId') || '', vlanId: fd.get('vlanId') || '', vlanName: fd.get('vlanName') || '', subnet: fd.get('subnet') || '', hostId: fd.get('hostId') || '', source: 'manual',
       lastSeen: new Date().toISOString().slice(0, 10),
       checks: { updates: fd.get('updates') || null, firewall: yn('firewall'), antivirus: yn('antivirus'),
         encryption: yn('encryption'), backup: yn('backup'), mfa: yn('mfa'), eol: yn('eol') === true,
@@ -1751,6 +2944,9 @@
         r.vulns.forEach(function (v) {
           var i = state.vulns.findIndex(function (x) { return x.id === v.id; });
           if (i >= 0) state.vulns[i] = v; else state.vulns.push(v);
+        });
+        ['vlans', 'vlanRules', 'domains', 'software', 'shadowIt'].forEach(function (k) {
+          if (r[k] && r[k].length) state[k] = (state[k] || []).concat(r[k]);
         });
         state.demo = state.assets.length > 0 && state.assets.every(function (x) { return x.demo; });
         recordHistory(); msg(t('ok_import')); render();
@@ -1835,6 +3031,17 @@
     navigator.serviceWorker.register('sw.js').catch(function () {});
   }
 
+  document.addEventListener('keydown', function (ev) {
+    if (!ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    var tag = (ev.target && ev.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    var n = parseInt(ev.key, 10);
+    if (n >= 1 && n <= 9) {
+      var tabs = SP.roleTabs(state.role || 'admin', state.mode);
+      if (tabs[n - 1]) { ev.preventDefault(); tab = tabs[n - 1]; render(); }
+    }
+  });
+
   render();
 
   /* in-page autotest for headless checks: ?demo=1&autotest=1 */
@@ -1854,7 +3061,7 @@
     ok(SP.reportData(state, 'pro', { mask: true }).assets.every(function (a) { return a.host.indexOf('192.168.1.1') < 0; }), 'report mask');
     ok(SP.vulnCsvRows(state, {}).length > 3, 'vuln csv rows');
     ok(Object.keys(SP.categorizedFindings(state)).length === 8, 'vc categories');
-    ok(SP.roleTabs('boss', 'general').length === 7, 'role tabs boss');
+    ok(SP.roleTabs('boss', 'general').length === 9, 'role tabs boss');
     ok(SP.roleTabs('staff', 'general').indexOf('cloud') < 0, 'role tabs staff limited');
     ok(SP.assignmentStatus({ status: 'open', due: '2020-01-01' }, '2026-12-19') === 'overdue', 'assignment overdue');
     ok(!document.querySelector('aside'), 'no ads internal');
@@ -1874,8 +3081,16 @@
     ok(SP.wifiFindings(state).length > 0, 'wifi findings demo');
     ok(SP.aiAdvisor(state).top5.length === 5, 'ai advisor top5');
     ok(document.body.textContent.indexOf(t('intel_title')) >= 0, 'intel centre visible');
-    ok(SP.TUTORIAL_TASKS.length === 7, 'tutorial tasks 7');
+    ok(SP.TUTORIAL_TASKS.length === 9, 'tutorial tasks 9');
     ok(SP.tutorialPath('volunteer').length === 2, 'tutorial role path');
+    ok(SP.roleTabs('staff','general').indexOf('devices')>=0, 'devices tab all roles');
+    var pr=SP.pairingIssue('2026-12-19T10:00:00',10,'ABCD2345');
+    ok(SP.pairingRedeem(pr.record,'ABCD2345','2026-12-19T10:05:00').ok, 'pairing redeem');
+    ok(!SP.pairingRedeem(pr.record,'ABCD2345','2026-12-19T10:06:00').ok, 'pairing single use');
+    var qs={sync:{mode:'central',baseVersion:2,dataVersion:2,queue:[]}}; SP.queueChange(qs,'edit');
+    ok(SP.flushDecision(qs,3)==='conflict', 'offline queue conflict not overwrite');
+    ok(SP.relayDiff(state, SP.relayPackage(state)).assets.added===0, 'relay diff self');
+    ok(!JSON.stringify(SP.relayPackage({assets:[{id:'x',apiKey:'sk-secretvalue'}],sync:{}})).includes('sk-secretvalue'), 'relay strips keys');
     ok(SP.searchFaq('密碼').length >= 1, 'faq search');
     ok(SP.practiceIsolationOk({assets:[{id:'real'}]}, SP.makePracticeState(state)), 'practice isolation');
     ok(SP.securityCentre(state).isSoc === false, 'centre honest not SOC');
@@ -1883,6 +3098,27 @@
     ok(SP.backupScheduleReview({orgType:'school',backupSchedules:[{name:'x',freq:'daily',lastSuccess:'2020-01-01'}]}).overdueCount === 1, 'backup missed alert');
     ok(SP.phishingCheck('即刻俾密碼').level !== 'low', 'phishing check');
     ok(document.body.textContent.indexOf(t('centre_title')) >= 0, 'security centre visible');
+    ok(SP.roleTabs('boss','general').indexOf('ops')>=0 && SP.roleTabs('staff','general').indexOf('ops')>=0, 'ops tab all roles');
+    ok(SP.coverageReview(state).pct !== null, 'ops coverage');
+    ok(SP.slaReview(state).days.critical === 7, 'ops sla template');
+    ok(SP.vulnDbHealth(state).length === 10, 'intel db health 10 sources');
+    ok(SP.vulnDbHealth(state).filter(function(x){return !x.verified;}).length === 1, 'intel unverified labelled');
+    ok(SP.clampScheduleSettings({rate:{downloadKBps:99999,concurrency:99,sourceIntervalSec:{nvd:1}}}).rate.sourceIntervalSec.nvd === 6, 'schedule official rate cap');
+    ok(SP.schedulePreview(state.scheduleSettings).length === 5, 'schedule preview 5 tasks');
+    ok(SP.vlanReview(state).rows.length >= 5 && SP.vlanReview(state).uncovered.length >= 1, 'vlan groups uncovered');
+    ok(SP.vlanReview(state).browserCanCrossVlan === false, 'vlan honest boundary');
+    ok(SP.filterDiagram(SP.buildDiagram(state,'network'),state,{mode:'vlan',vlanId:'10'}).nodes.some(function(n){return n.assetId==='demo-host';}), 'vlan diagram filter');
+    ok(SP.virtualizationReview(state).hostCount === 1 && SP.virtualizationReview(state).vmCount >= 3, 'virtualization host vm');
+    ok(SP.virtualizationReview(state).oldSnapshots.length >= 1, 'snapshot age warning');
+    ok(SP.reportData(state,'simple',{}).virtualization.hostCount === 1, 'report virtualization section');
+    ok(I18N.LANGS.every(function(l){return !!I18N.STR[l].virt_title && !!I18N.STR[l].vlan_title && !!I18N.STR[l].sched_title;}), 'trilingual v15 strings');
+    ok(SP.securityScore(state).score !== null && SP.securityScore(state).categoryOrder.length === 9, 'transparent scoring 9 categories');
+    ok(SP.securityScore(state).improvements.length > 0, 'score gain preview');
+    ok(SP.securityScore(state).confidence.score >= 0, 'score confidence');
+    ok(SP.scheduledScanReview(state).standaloneBackground === false, 'scheduled scan honest standalone');
+    ok(SP.popupDecision(state).advertising === false, 'popup never advertising');
+    ok(SP.popupCandidates(state).length >= 1, 'popup candidates merged');
+    ok(I18N.LANGS.every(function(l){return !!I18N.STR[l].score_title && !!I18N.STR[l].sched_scan_title && !!I18N.STR[l].popup_title;}), 'trilingual score sched popup');
     ok(document.documentElement.scrollWidth <= window.innerWidth + 1, 'no horizontal overflow');
     var pre = document.createElement('pre'); pre.id = 'autotest-results';
     pre.textContent = results.join('\n'); document.body.appendChild(pre);

@@ -42,8 +42,8 @@ for line in ["PASS demo score", "PASS demo banner", "PASS top3", "PASS i18n alig
              "PASS vc categories", "PASS role tabs boss", "PASS assignment overdue", "PASS no ads internal",
              "PASS room summary", "PASS cloud virtual room", "PASS single room external stubs",
              "PASS floor filter", "PASS org templates 5", "PASS school demo rooms", "PASS org role names", "PASS report org type", "PASS room boxes generated", "PASS report room overview",
-             "PASS wifi findings demo", "PASS ai advisor top5", "PASS intel centre visible", "PASS tutorial tasks 7", "PASS faq search", "PASS practice isolation", "PASS centre honest not SOC", "PASS unified todos", "PASS backup missed alert", "PASS security centre visible",
-             "PASS no horizontal overflow"]:
+             "PASS wifi findings demo", "PASS ai advisor top5", "PASS intel centre visible", "PASS tutorial tasks 9", "PASS devices tab all roles", "PASS pairing redeem", "PASS pairing single use", "PASS offline queue conflict not overwrite", "PASS relay diff self", "PASS relay strips keys", "PASS faq search", "PASS practice isolation", "PASS centre honest not SOC", "PASS unified todos", "PASS backup missed alert", "PASS security centre visible",
+             "PASS ops tab all roles", "PASS ops coverage", "PASS ops sla template", "PASS intel db health 10 sources", "PASS intel unverified labelled", "PASS schedule official rate cap", "PASS schedule preview 5 tasks", "PASS vlan groups uncovered", "PASS vlan honest boundary", "PASS vlan diagram filter", "PASS virtualization host vm", "PASS snapshot age warning", "PASS report virtualization section", "PASS trilingual v15 strings", "PASS transparent scoring 9 categories", "PASS score gain preview", "PASS score confidence", "PASS scheduled scan honest standalone", "PASS popup never advertising", "PASS popup candidates merged", "PASS trilingual score sched popup", "PASS no horizontal overflow"]:
     ok(line in dom, "autotest: " + line)
 ok("一次過掃描所有漏洞" in dom, "big scan button text on home")
 
@@ -66,7 +66,25 @@ res3 = run_chrome(["--dump-dom", URL + "&tab=learn"])
 ok("教學中心" in res3.stdout and "第一次掃描" in res3.stdout, "tutorial centre tab")
 res4 = run_chrome(["--dump-dom", URL + "&tab=guard"])
 ok("防護中心" in res4.stdout and "定時備份" in res4.stdout, "defence centre tab")
-for name, size, q in [("learn-mobile", "390,1100", "&tab=learn"), ("guard-desktop", "1280,1100", "&tab=guard")]:
+res5 = run_chrome(["--dump-dom", URL + "&tab=devices"])
+ok("跨裝置配合" in res5.stdout and "機構內網中央伺服器（推薦）" in res5.stdout, "cross-device tab three modes")
+ok("加密檔案接力" in res5.stdout and "同步狀態" in res5.stdout, "relay + sync status visible")
+ok("加入主畫面" in res5.stdout and "Alt+1" in res5.stdout, "install guide + shortcuts")
+res6 = run_chrome(["--dump-dom", URL + "&tab=learn"])
+ok("電腦+iPad 點配合" in res6.stdout or "跨裝置" in res6.stdout, "cross-device tutorial reachable")
+res7 = run_chrome(["--dump-dom", URL + "&tab=ops"])
+ok("營運跟進" in res7.stdout and "綜合安全評分" in res7.stdout, "ops scoring visible")
+ok("定時檢測" in res7.stdout and "智能提醒" in res7.stdout, "scheduled + popup visible")
+ok("VLAN" in res7.stdout and "虛擬化" in res7.stdout and "漏洞庫健康" in res7.stdout, "ops vlan virt intel visible")
+ok("smart-popup" in dom or "bellBtn" in dom, "bell/popup present")
+res8 = run_chrome(["--dump-dom", URL + "&tab=report"])
+ok("綜合安全評分" in res8.stdout or "報告" in res8.stdout, "report tab scoring/report visible")
+for name, size, q in [("learn-mobile", "390,1100", "&tab=learn"), ("guard-desktop", "1280,1100", "&tab=guard"),
+                      ("ops-desktop", "1280,1100", "&tab=ops"), ("ops-mobile", "390,1100", "&tab=ops"),
+                      ("ops-ipad-portrait", "820,1180", "&tab=ops"), ("ops-ipad-landscape", "1180,820", "&tab=ops"),
+                      ("devices-ipad-portrait", "820,1180", "&tab=devices"),
+                      ("devices-ipad-landscape", "1180,820", "&tab=devices"),
+                      ("devices-mobile", "390,1100", "&tab=devices")]:
     out = SHOTS / f"{name}.png"
     r = run_chrome([f"--window-size={size}", f"--screenshot={out}", URL + q])
     ok(out.exists() and out.stat().st_size > 5000, f"screenshot {name}")

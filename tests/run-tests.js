@@ -117,7 +117,7 @@ ok(marked.os.some(f => f.mark === 'accept' && f.markReason === 'test'), 'risk ma
 
 
 /* company-internal: roles, assignment, credential safety */
-eq(JSON.stringify(SP.roleTabs('boss', 'general')), JSON.stringify(['home','scan','network','report','learn','guard','help']), 'boss tabs');
+eq(JSON.stringify(SP.roleTabs('boss', 'general')), JSON.stringify(['home','scan','network','report','devices','learn','guard','ops','help']), 'boss tabs');
 ok(!SP.roleTabs('staff', 'advanced').includes('cloud'), 'staff no cloud tab');
 ok(SP.roleTabs('admin', 'advanced').includes('vulns'), 'admin advanced tabs');
 eq(SP.assignmentStatus({ status: 'open', due: '2020-01-01' }, '2026-12-19'), 'overdue', 'assignment overdue');
@@ -172,7 +172,7 @@ const roomState = SP.demoData();
 ok(roomState.rooms.length === 5 && roomState.assets.every(a => a.roomId), 'demo rooms assigned');
 const sums = SP.roomSummary(roomState);
 ok(sums.length === 6 && sums.some(r => r.room.id === 'room-cloud' && r.assetCount === 2), 'cloud virtual room summary');
-ok(sums.find(r => r.room.id === 'room-server').assetCount === 3, 'server room devices');
+ok(sums.find(r => r.room.id === 'room-server').assetCount === 7, 'server room devices');
 ok(sums.every(r => r.score === null || (r.score >= 0 && r.score <= 100)), 'room scores in range');
 ok(sums.find(r => r.room.id === 'room-warehouse').worstAsset.id === 'demo-oldwin', 'room worst asset');
 ok(sums.find(r => r.room.id === 'room-warehouse').counts.critical >= 1, 'room critical count');
@@ -199,10 +199,10 @@ ok(archRooms.nodes.some(n => n.assetId === 'demo-nas' && n.roomId === 'room-serv
 const roomCsv = SP.roomCsvRows(SP.demoData());
 ok(roomCsv[0].includes('room') && roomCsv.some(r => r[1] === '伺服器房' && r[7] === 'NAS 備份機'), 'room CSV rows');
 const parsedRooms = SP.parseRoomCSV(roomCsv.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n'));
-ok(parsedRooms.rooms.length >= 5 && parsedRooms.assignments.length === 9, 'room CSV parse roundtrip');
+ok(parsedRooms.rooms.length >= 5 && parsedRooms.assignments.length === 14, 'room CSV parse roundtrip');
 const importState = SP.demoData();
 importState.assets.forEach(a => { a.roomId = ''; });
-ok(SP.applyRoomImport(importState, parsedRooms) === 9, 'room CSV import assigns');
+ok(SP.applyRoomImport(importState, parsedRooms) === 14, 'room CSV import assigns');
 ok(importState.assets.find(a => a.id === 'demo-nas').roomId === 'room-server', 'room import mapping correct');
 const repRooms = SP.reportData(SP.demoData(), 'simple', {});
 ok(repRooms.rooms.length === 6 && repRooms.rooms.some(r => r.name === '伺服器房' && r.owner === 'IT 部'), 'simple report room overview');
@@ -272,9 +272,9 @@ ok(SP.reportData(SP.demoData(),'simple').wifi.apCount===2,'report wifi section')
 
 
 /* v1.2.1 tutorial + v1.3.0 defence/centre */
-eq(SP.TUTORIAL_TASKS.length,7,'tutorial tasks 7');
+eq(SP.TUTORIAL_TASKS.length,9,'tutorial tasks 9');
 eq(SP.TOUR_STEPS.length,7,'tour steps');
-eq(SP.tutorialPath('boss').join(','),'read_report,ai_advisor','role path boss');
+eq(SP.tutorialPath('boss').join(','),'read_report,cross_device,ai_advisor','role path boss');
 eq(SP.tutorialPath('volunteer').length,2,'role path volunteer');
 ok(SP.searchFaq('密碼').some(f=>f.id==='password_leak'),'faq search password');
 ok(SP.searchFaq('紅燈').some(f=>f.id==='red_light'),'faq search red');
@@ -322,6 +322,154 @@ ok(SP.reportData(schedState,'simple').guard.backupSchedules.scheduled===2,'repor
 ok(SP.reportData({assets:[],vulns:[],backupSchedules:[]},'simple').guard.backupSchedules.scheduled===0,'report lists backup not set');
 ok(SP.roleTabs('staff','general').includes('learn')&&SP.roleTabs('staff','general').includes('guard'),'learn/guard tabs all roles');
 
+/* v1.4.0 cross-device */
+eq(SP.deviceKind('Mozilla/5.0 (iPad; CPU OS 17_0)',820,true),'ipad','device kind ipad');
+eq(SP.deviceKind('Mozilla/5.0 (Macintosh; Intel Mac OS X)',1180,true),'ipad','ipad desktop UA + touch');
+eq(SP.deviceKind('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)',390,true),'phone','device kind phone');
+eq(SP.deviceKind('Mozilla/5.0 (Windows NT 10.0)',1280,false),'desktop','device kind desktop');
+ok(SP.roleTabs('boss','general').includes('devices')&&SP.roleTabs('staff','general').includes('devices')
+  &&SP.roleTabs('admin','advanced').includes('devices'),'devices tab all roles/modes');
+eq(SP.CROSS_DEVICE_MODES.length,3,'three cross-device modes');
+ok(SP.CROSS_DEVICE_MODES[0].recommended&&SP.CROSS_DEVICE_MODES[0].id==='central','central recommended');
+const pair=SP.pairingIssue('2026-12-19T10:00:00',10,'ABCD2345');
+ok(!JSON.stringify(pair.record).includes('ABCD2345'),'pairing record stores hash only');
+eq(SP.pairingRedeem(pair.record,'XXXX9999','2026-12-19T10:01:00').reason,'wrong_code','pairing wrong code');
+ok(SP.pairingRedeem(pair.record,'abcd2345','2026-12-19T10:05:00').ok,'pairing redeem once');
+eq(SP.pairingRedeem(pair.record,'ABCD2345','2026-12-19T10:06:00').reason,'already_used','pairing single use');
+const pair2=SP.pairingIssue('2026-12-19T10:00:00',10,'EFGH6789');
+eq(SP.pairingRedeem(pair2.record,'EFGH6789','2026-12-19T10:11:00').reason,'expired','pairing expiry');
+const devs=[{id:'d1',name:'PC'},{id:'d2',name:'iPad'}];
+SP.revokeDevice(devs,'d2');
+eq(SP.activeDevices(devs).length,1,'revoke device');
+ok(devs[1].revoked&&devs[1].revokedAt,'revoked stamped');
+const qs={sync:{mode:'central',baseVersion:2,dataVersion:2,queue:[],deviceName:'iPad'}};
+SP.queueChange(qs,'edit','2026-12-19T11:00:00'); SP.queueChange(qs,'edit','2026-12-19T11:05:00');
+eq(qs.sync.queue.length,1,'offline queue coalesces');
+eq(SP.syncStatus(qs,false).state,'offline_queued','offline queued status');
+eq(SP.flushDecision(qs,2),'push','flush push when server unchanged');
+eq(SP.flushDecision(qs,3),'conflict','flush conflict never silent overwrite');
+SP.markSynced(qs,3,'2026-12-19T11:10:00');
+eq(qs.sync.queue.length,0,'mark synced clears queue');
+eq(SP.flushDecision(qs,4),'pull','pull when server newer and no edits');
+const relayState={orgType:'school',assets:[{id:'a1',name:'PC1',apiKey:'sk-should-not-leak'}],
+  rooms:[{id:'r1',name:'課室'}],vulns:[],sync:{deviceName:'辦公室電腦',dataVersion:5}};
+const pkg=SP.relayPackage(relayState);
+ok(!JSON.stringify(pkg).includes('sk-should-not-leak'),'relay package strips keys');
+eq(pkg.dataVersion,5,'relay carries data version');
+const incoming=JSON.parse(JSON.stringify(pkg));
+incoming.assets.push({id:'a2',name:'PC2'}); incoming.assets[0].name='PC1改名'; incoming.dataVersion=6;
+const rdiff=SP.relayDiff(relayState,incoming);
+eq(rdiff.assets.added,1,'relay diff added'); eq(rdiff.assets.changed,1,'relay diff changed');
+eq(rdiff.versionNote,'incoming_newer','relay diff version note');
+const mineState=JSON.parse(JSON.stringify(relayState));
+eq(SP.relayMerge(mineState,incoming,'mine').applied,false,'relay keep mine');
+eq(mineState.assets.length,1,'keep mine unchanged');
+const mergeState=JSON.parse(JSON.stringify(relayState));
+SP.relayMerge(mergeState,incoming,'merge');
+eq(mergeState.assets.length,2,'relay merge union');
+eq(mergeState.assets.filter(a=>a.id==='a1')[0].name,'PC1改名','merge incoming wins per item');
+const theirsState=JSON.parse(JSON.stringify(relayState));
+SP.relayMerge(theirsState,incoming,'theirs');
+eq(theirsState.sync.dataVersion,6,'theirs adopts version');
+
+
+{ /* v1.5.0 ops / intel / schedule / VLAN / virtualization / scoring / scheduled / popup */
+const demo15=SP.demoData('school');
+demo15.scheduleSettings=SP.defaultScheduleSettings('school');
+ok(SP.roleTabs('boss','general').includes('ops')&&SP.roleTabs('staff','general').includes('ops'),'ops tab all roles');
+ok(SP.tutorialPath('admin').includes('virtualization'),'virtualization tutorial admin path');
+ok(SP.coverageReview(demo15).pct!==null,'coverage metric');
+ok(SP.findingConfidence({code:'vuln',kev:true},demo15.assets[0]).score>=55,'confidence score');
+eq(SP.slaReview(demo15).days.critical,7,'sla critical 7d');
+eq(SP.slaReview(Object.assign({},demo15,{slaDays:{critical:3}})).days.critical,3,'sla adjustable');
+ok(SP.exposureReview(demo15).rows[0].issues.includes('dmarc_missing'),'exposure dmarc');
+ok(SP.sbomReview(demo15).flagged.length>=1,'sbom flagged');
+ok(SP.weeklySummary(demo15).autoSend===false,'weekly no auto send');
+ok(SP.notificationTemplate(demo15,'weekly').autoSend===false,'notification no auto send');
+ok(SP.searchAssets(demo15,'VM',1,5).total>=2,'asset search pagination');
+const bulkState=JSON.parse(JSON.stringify(demo15));
+ok(SP.bulkAssign(bulkState,['x'],'IT','2026-12-31')===1,'bulk assign');
+ok(SP.discoveryReview(demo15,[{id:'new-1',name:'New'}]).newDevices.length===1,'discovery new device');
+ok(SP.discoveryReview(demo15).unapprovedShadow.length>=1,'shadow IT list');
+/* intel parsers */
+const osv=SP.parseOSV({vulns:[{id:'GHSA-x',aliases:['CVE-2026-0001'],summary:'openssl issue',affected:[{package:{name:'openssl',ecosystem:'Debian'},ranges:[{type:'ECOSYSTEM',events:[{introduced:'0'},{fixed:'3.0.1'}]}]}],severity:[{type:'CVSS_V3',score:'CVSS:3.1/AV:N'}]}]});
+eq(osv[0].id,'CVE-2026-0001','osv parser CVE alias');
+ok(SP.matchSoftwareVulns([{name:'OpenSSL',version:'3.0.0'}],osv).length===1,'precise version match');
+eq(SP.matchSoftwareVulns([{name:'openssl',version:'3.0.1'}],osv).length,0,'fixed version no match');
+const epss=SP.parseEPSS('# comment\ncve,epss,percentile,date\nCVE-2026-0001,0.42,0.9,2026-12-19\n');
+eq(epss['CVE-2026-0001'].epss,0.42,'epss csv parser');
+const sorted=SP.sortByRisk([{id:'A',cvss:10,epss:0.1},{id:'B',cvss:5,epss:0.9},{id:'C',cvss:4,kev:true,epss:0.01}]);
+eq(sorted.map(v=>v.id).join(','),'C,B,A','risk sort KEV EPSS CVSS');
+const mergedIntel=SP.mergeVulns([{id:'CVE-2026-0001',title:'short',sources:['HKCERT']}],osv);
+eq(mergedIntel.total,1,'merge dedupe'); ok(mergedIntel.vulns[0].sources.length>=2,'merge sources union');
+eq(SP.vulnDbHealth(demo15).length,10,'vuln db health 10');
+eq(SP.vulnDbHealth(demo15).filter(x=>!x.verified).length,1,'debian unverified labelled');
+const pack=SP.intelOfflinePack(Object.assign({},demo15,{apiKey:'sk-nope'}));
+ok(!JSON.stringify(pack).includes('sk-nope'),'offline pack strips secrets');
+ok(SP.parseScannerCSV('CVE,Name,Host,CVSS,Solution\nCVE-2026-9,Test,host1,7.5,Patch').length===1,'scanner csv import');
+ok(SP.parseScannerReport('<ReportItem><cve>CVE-2026-8</cve><plugin_name>X</plugin_name></ReportItem>','nessus.xml').length>=1,'scanner xml import');
+ok(SP.parseWazuhJSON({data:{affected_items:[{cve:'CVE-2026-7',name:'pkg',agent:{name:'srv'}}]}}).length===1,'wazuh json import');
+ok(SP.parseHKCERTRss('<item><title>CVE-2026-6 alert</title><link>https://hkcert.example/x</link><pubDate>Fri, 19 Dec 2026</pubDate></item>').length===1,'hkcert rss parser');
+ok(SP.parseMSRC({Vulnerability:[{CVE:'CVE-2026-5',Title:{Value:'MS issue'},Threats:[{Type:3,Description:{Value:'Critical'}}]}]}).length===1,'msrc parser');
+ok(SP.parseCSAF({document:{title:'RHSA',publisher:{name:'Red Hat'}},vulnerabilities:[{cve:'CVE-2026-4',title:'RH issue'}]}).length===1,'csaf parser');
+ok(SP.parseGHSA({data:{securityAdvisories:{nodes:[{ghsaId:'GHSA-y',summary:'GH issue',identifiers:[{type:'CVE',value:'CVE-2026-3'}]}]}}}).length===1,'ghsa parser');
+/* schedule */
+const sched15=SP.defaultScheduleSettings('school');
+eq(sched15.tasks.intel.time,'16:30','offpeak school template');
+ok(SP.schedulePreview(sched15,new Date('2026-12-19T10:00:00')).length===5,'schedule preview 5');
+eq(SP.clampScheduleSettings({rate:{downloadKBps:99999,concurrency:99,sourceIntervalSec:{nvd:1}}}).rate.sourceIntervalSec.nvd,6,'nvd official cap');
+ok(SP.nextRun({freq:'manual',enabled:true},new Date())===null,'manual no next run');
+ok(SP.exportScheduleSettings(Object.assign({},sched15,{apiKey:'sk-nope'})).kind==='schedule-settings','schedule export kind');
+ok(!JSON.stringify(SP.exportScheduleSettings(Object.assign({},sched15,{apiKey:'sk-nope'}))).includes('sk-nope'),'schedule export strips secrets');
+/* VLAN + virtualization */
+const vr=SP.vlanReview(demo15);
+ok(vr.rows.length>=5&&vr.uncovered.length>=1,'vlan groups uncovered');
+eq(vr.browserCanCrossVlan,false,'browser cannot cross vlan');
+ok(SP.filterDiagram(SP.buildDiagram(demo15,'network'),demo15,{mode:'vlan',vlanId:'10'}).nodes.some(n=>n.assetId==='demo-host'),'vlan diagram filter');
+const virt=SP.virtualizationReview(demo15);
+eq(virt.hostCount,1,'virt host count'); ok(virt.vmCount>=3,'virt vm count');
+ok(virt.oldSnapshots.length>=1&&virt.exposedManagement.length===1,'snapshot + mgmt exposure');
+eq(virt.snapshotIsNotBackup,true,'snapshot not backup');
+ok(SP.parseVirtualizationCSV(SP.virtualizationTemplate('proxmox')).length>=1,'proxmox template parses');
+ok(SP.parseVlanCSV(SP.vlanTemplate()).length>=1,'vlan template parses');
+ok(SP.reportData(demo15,'simple',{}).virtualization.hostCount===1,'report virtualization');
+/* scoring */
+const scoring=SP.securityScore(demo15);
+ok(scoring.score>=0&&scoring.score<=100,'composite score range');
+eq(scoring.categoryOrder.length,9,'nine score categories');
+ok(scoring.weakest.length===3,'weakest three');
+ok(scoring.improvements.length>0&&scoring.improvements[0].estimatedGain>0,'gain preview');
+ok(scoring.rooms.length>=1&&scoring.vlans.length>=1&&scoring.hosts.length===1&&scoring.devices.length>=10,'room vlan host device scores');
+eq(scoring.method.certification,false,'score not certification');
+const lowCov=SP.demoData('company'); lowCov.assets.forEach(a=>a.checks={});
+ok(SP.securityScore(lowCov).confidence.incomplete,'low coverage confidence incomplete');
+const noKev=JSON.parse(JSON.stringify(demo15)); noKev.vulns=noKev.vulns.filter(v=>!v.kev);
+ok(SP.securityScore(noKev).score>scoring.score,'fixing KEV raises score');
+const customW=SP.normalizeScoreWeights({orgType:'school',scoreWeights:{system_software:60}});
+ok(Math.abs(Object.values(customW.weights).reduce((a,b)=>a+b,0)-100)<1,'custom weights normalised');
+/* scheduled detection */
+const schedState=JSON.parse(JSON.stringify(demo15));
+eq(SP.scheduledScanReview(schedState,new Date('2026-12-21T18:00:00')).status,'missed','scheduled missed red');
+const runResult=SP.runScheduledScan(schedState,{scope:'vlan',scopeId:'10',now:'2026-12-21T18:00:00'});
+eq(runResult.record.status,'success','scheduled run success');
+ok(runResult.record.assetCount>=3,'scheduled scope vlan assets');
+eq(SP.scheduledScanReview(schedState,new Date('2026-12-21T18:05:00')).status,'ok','scheduled ok after run');
+eq(SP.scanNoticeTemplate(schedState).autoSend,false,'scan notice no auto send');
+/* popup */
+const popState=JSON.parse(JSON.stringify(demo15));
+const decision=SP.popupDecision(popState,new Date('2026-12-21T18:00:00'));
+ok(decision.bell.length>=1&&decision.advertising===false,'popup bell no ads');
+eq(decision.show.length,1,'popup shows one merged');
+ok(new Set(SP.popupCandidates(popState,new Date('2026-12-21T18:00:00')).map(c=>c.category)).size===SP.popupCandidates(popState,new Date('2026-12-21T18:00:00')).length,'popup merged by category');
+SP.markPopup(popState,decision.show[0].key,'snooze',new Date('2026-12-21T18:00:00'));
+ok(!SP.popupDecision(popState,new Date('2026-12-21T19:00:00')).eligible.some(c=>c.key===decision.show[0].key),'popup snooze dedupe');
+ok(SP.isQuietTime(popState,new Date('2026-12-21T10:00:00')),'school quiet hours');
+eq(SP.popupDecision(popState,new Date('2026-12-21T10:00:00')).show.length,0,'quiet hours suppress popup');
+const lowStim=JSON.parse(JSON.stringify(demo15)); lowStim.popupSettings=SP.defaultPopupSettings('school'); lowStim.popupSettings.lowStimulusOnlyBell=true;
+eq(SP.popupDecision(lowStim,new Date('2026-12-21T18:00:00')).show.length,0,'low stimulus bell only');
+ok(I18N.LANGS.every(l=>!!I18N.STR[l].score_title&&!!I18N.STR[l].sched_scan_title&&!!I18N.STR[l].popup_title),'trilingual score sched popup');
+
+}
 /* i18n alignment */
 const langs = I18N.LANGS;
 const keySets = langs.map(l => Object.keys(I18N.STR[l]).sort().join('|'));
@@ -329,5 +477,24 @@ ok(keySets[0] === keySets[1] && keySets[1] === keySets[2], 'i18n keys aligned x3
 ok(langs.every(l => Object.values(I18N.STR[l]).every(v => typeof v === 'string' && v.length > 0)), 'i18n no empty strings');
 ok(!!I18N.STR['zh-Hant'].scan_big_btn, 'scan big button string');
 
-console.log('\n' + pass + ' passed, ' + fail + ' failed');
-process.exit(fail ? 1 : 0);
+/* v1.4.0 encrypted relay (async WebCrypto) */
+(async () => {
+  try {
+    const env = await SP.encryptRelay(relayState, 'master-pass-123');
+    eq(env.kind, 'relay-encrypted', 'relay envelope kind');
+    ok(!JSON.stringify(env).includes('sk-should-not-leak') && !JSON.stringify(env).includes('PC1'),
+      'encrypted relay hides content and keys');
+    ok(!JSON.stringify(env).includes('master-pass-123'), 'master password not in file');
+    const back = await SP.decryptRelay(env, 'master-pass-123');
+    eq(back.assets[0].name, 'PC1', 'relay decrypt round-trip');
+    ok(!JSON.stringify(back).includes('sk-should-not-leak'), 'decrypted relay has no keys');
+    let wrongFailed = false;
+    try { await SP.decryptRelay(env, 'wrong-password'); } catch (e) { wrongFailed = true; }
+    ok(wrongFailed, 'wrong master password rejected');
+    let shortFailed = false;
+    try { await SP.encryptRelay(relayState, 'short'); } catch (e) { shortFailed = true; }
+    ok(shortFailed, 'short master password rejected');
+  } catch (e) { ok(false, 'relay crypto threw: ' + e.message); }
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  process.exit(fail ? 1 : 0);
+})();
