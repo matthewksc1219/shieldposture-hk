@@ -42,7 +42,7 @@ for line in ["PASS demo score", "PASS demo banner", "PASS top3", "PASS i18n alig
              "PASS vc categories", "PASS role tabs boss", "PASS assignment overdue", "PASS no ads internal",
              "PASS room summary", "PASS cloud virtual room", "PASS single room external stubs",
              "PASS floor filter", "PASS org templates 5", "PASS school demo rooms", "PASS org role names", "PASS report org type", "PASS room boxes generated", "PASS report room overview",
-             "PASS wifi findings demo", "PASS ai advisor top5", "PASS intel centre visible",
+             "PASS wifi findings demo", "PASS ai advisor top5", "PASS intel centre visible", "PASS tutorial tasks 7", "PASS faq search", "PASS practice isolation", "PASS centre honest not SOC", "PASS unified todos", "PASS backup missed alert", "PASS security centre visible",
              "PASS no horizontal overflow"]:
     ok(line in dom, "autotest: " + line)
 ok("一次過掃描所有漏洞" in dom, "big scan button text on home")
@@ -61,6 +61,15 @@ for name, size in [("rooms-desktop", "1280,1100"), ("rooms-mobile", "390,1100")]
     out = SHOTS / f"{name}.png"
     r = run_chrome([f"--window-size={size}", f"--screenshot={out}", URL + "&tab=network"])
     ok(out.exists() and out.stat().st_size > 5000, f"screenshot {name} ({out.stat().st_size if out.exists() else 0} bytes)")
+
+res3 = run_chrome(["--dump-dom", URL + "&tab=learn"])
+ok("教學中心" in res3.stdout and "第一次掃描" in res3.stdout, "tutorial centre tab")
+res4 = run_chrome(["--dump-dom", URL + "&tab=guard"])
+ok("防護中心" in res4.stdout and "定時備份" in res4.stdout, "defence centre tab")
+for name, size, q in [("learn-mobile", "390,1100", "&tab=learn"), ("guard-desktop", "1280,1100", "&tab=guard")]:
+    out = SHOTS / f"{name}.png"
+    r = run_chrome([f"--window-size={size}", f"--screenshot={out}", URL + q])
+    ok(out.exists() and out.stat().st_size > 5000, f"screenshot {name}")
 
 # print layout: render report tab via hash-less param is not available; use print-to-pdf of home as A4 check
 pdf = SHOTS / "print-a4.pdf"

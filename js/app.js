@@ -10,7 +10,7 @@
     scanHistory: [], riskMarks: {}, rooms: [], roomBoxSizes: {}, orgType: 'company', role: 'admin', wizardDone: false, assignments: {}, diagrams: {}, diagramVersions: [], reportKind: 'simple', reportMask: false, reportLang: null, scanSchedule: 'weekly', scanScope: null, scanDepth: 'full',
     settings: { font: 'normal', contrast: false, motion: false, focus: false } };
   if (params.get('demo') === '1') { var d = SP.demoData(state.orgType); state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || []; state.wifi = d.wifi; state.intelMeta = d.intelMeta; state.cloudSnapshots = d.cloudSnapshots; state.diagrams = {}; state.demo = true; state.consent = true; state.wizardDone = true; }
-  state.rooms = state.rooms || []; state.wifi = state.wifi || { aps: [] }; state.intelMeta = state.intelMeta || null; state.intelHandled = state.intelHandled || {}; state.cloudSnapshots = state.cloudSnapshots || []; state.updateFlowDone = state.updateFlowDone || {}; state.roomBoxSizes = state.roomBoxSizes || {}; state.orgType = state.orgType || 'company';
+  state.rooms = state.rooms || []; state.wifi = state.wifi || { aps: [] }; state.intelMeta = state.intelMeta || null; state.intelHandled = state.intelHandled || {}; state.cloudSnapshots = state.cloudSnapshots || []; state.updateFlowDone = state.updateFlowDone || {}; state.roomBoxSizes = state.roomBoxSizes || {}; state.orgType = state.orgType || 'company'; state.tutorialDone = state.tutorialDone || {}; state.guardDone = state.guardDone || {}; state.backupSchedules = state.backupSchedules || []; state.accounts = state.accounts || []; state.vendors = state.vendors || []; state.incidents = state.incidents || []; state.todoMeta = state.todoMeta || {}; state.backupInfo = state.backupInfo || {};
   var tab = params.get('tab') || 'home', vulnFilter = 'all', aiResult = '';
   var scan = null; /* {steps, idx, paused, cancelled, timer, summary} */
 
@@ -244,14 +244,14 @@
     return html;
   }
   function viewHome() {
-    return '<div class="card scan-hero"><button class="btn primary scan-big" id="scanBigBtn" type="button">' +
+    return centreCard() + '<div class="card scan-hero"><button class="btn primary scan-big" id="scanBigBtn" type="button">' +
       esc(t('scan_big_btn')) + '</button><p>' + esc(t('scan_big_desc')) + '</p>' +
       '<p class="muted">' + esc(t('scan_honest')) + '</p></div>' +
       '<div class="card"><h2>' + esc(t('step1')) + '</h2><p>' + esc(t('step1_desc')) + '</p>' +
       '<button class="btn primary" id="demoBtn" type="button">' + esc(t('btn_demo')) + '</button>' +
       '<button class="btn" id="importBtn" type="button">' + esc(t('btn_import')) + '</button>' +
       '<button class="btn" id="addBtn" type="button">' + esc(t('btn_add_asset')) + '</button></div>' +
-      scoreCard() + advisorCard() + intelCard() + trafficCard() + top3Card() + glossaryCard();
+      scoreCard() + todoCard(5) + advisorCard() + intelCard() + trafficCard() + top3Card() + glossaryCard();
   }
 
   function assetTable(showHost) {
@@ -881,6 +881,201 @@
       '<p class="muted">' + esc(t('no_ads_note')) + '</p></div>';
   }
 
+  
+  /* ---------- v1.2.1 tutorial + v1.3.0 defence/centre ---------- */
+  var tourIdx = -1, practiceBackup = null, faqQuery = '', learnRole = null, phishResult = null, centreView = 'mgmt';
+  function speakText(text) {
+    if (!('speechSynthesis' in window)) return;
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = state.lang === 'en' ? 'en-US' : (state.lang === 'zh-Hans' ? 'zh-CN' : 'yue-Hant-HK');
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+  function light(s) { return s === 'red' ? '🔴' : (s === 'yellow' ? '🟡' : '🟢'); }
+  function centreCard() {
+    var c = SP.securityCentre(state);
+    var cats = Object.keys(c.categories).map(function (k) {
+      return '<div class="stat">' + light(c.categories[k]) + ' ' + esc(t('cat_' + k)) + '</div>';
+    }).join('');
+    var detail = centreView === 'it' ?
+      '<div class="stats"><div class="stat"><b>' + c.backup.scheduled + '/' + c.backup.overdue + '</b>' + esc(t('centre_backup')) + '</div>' +
+      '<div class="stat"><b>' + (c.accounts.mfaCoverage === null ? '—' : c.accounts.mfaCoverage + '%') + '</b>' + esc(t('centre_accounts')) + '</div>' +
+      '<div class="stat"><b>' + c.wifiFindings + '</b>' + esc(t('centre_wifi')) + '</div>' +
+      '<div class="stat"><b>' + c.cloudFindings + '</b>' + esc(t('centre_cloud')) + '</div>' +
+      '<div class="stat"><b>' + c.intelRelated + '</b>' + esc(t('centre_intel')) + '</div>' +
+      '<div class="stat"><b>' + c.overduePatches + '</b>' + esc(t('centre_overdue')) + '</div>' +
+      '<div class="stat"><b>' + (c.openIncidents + c.anomalies) + '</b>' + esc(t('centre_incidents')) + '</div></div>' : '';
+    return '<div class="card"><h2>' + esc(t('centre_title')) + '</h2><p class="muted">' + esc(t('centre_honest')) + '</p>' +
+      '<div class="seg"><button class="btn' + (centreView === 'mgmt' ? ' primary' : '') + '" data-centre="mgmt" type="button">' + esc(t('centre_mgmt')) + '</button>' +
+      '<button class="btn' + (centreView === 'it' ? ' primary' : '') + '" data-centre="it" type="button">' + esc(t('centre_it')) + '</button></div>' +
+      '<h3>' + esc(t('centre_categories')) + '</h3><div class="stats">' + cats + '</div>' + detail + trendSvg() + '</div>';
+  }
+  function trendSvg() {
+    var tr = SP.trendReview(state); var pts = tr.points;
+    var sched = SP.backupScheduleReview(state);
+    var rate = sched.scheduled ? Math.round((sched.scheduled - sched.overdueCount) / sched.scheduled * 100) : null;
+    var line = pts.length > 1 ? '<svg viewBox="0 0 300 80" width="100%" height="80" role="img" aria-label="' + esc(t('trend_title')) + '"><polyline fill="none" stroke="#0b7a6e" stroke-width="3" points="' +
+      pts.map(function (p, i) { return (10 + i * (280 / Math.max(1, pts.length - 1))) + ',' + (70 - p.score * 0.6); }).join(' ') + '"/></svg>' : '';
+    return '<h3>' + esc(t('trend_title')) + '</h3>' + line + '<p>' + esc(t('guard_patch_rate')) + ': ' +
+      (tr.patchRate === null ? '—' : tr.patchRate + '%') + ' · ' + esc(t('backup_success_rate')) + ': ' + (rate === null ? '—' : rate + '%') +
+      ' · ' + esc(t('guard_schedule')) + ': ' + esc(tr.schedule) + '</p>';
+  }
+  function todoCard(limit) {
+    var todos = SP.unifiedTodos(state).slice(0, limit || 10);
+    return '<div class="card"><h2>' + esc(t('todo_title')) + '</h2><p class="muted">' + esc(t('todo_desc')) + '</p>' +
+      todos.map(function (td, i) {
+        var title = td.kind === 'risk' ? findingTitle({ code: td.title, title: td.assetName }) : td.title;
+        return '<div class="action ' + td.severity + '"><strong>' + (i + 1) + '. ' + esc(title) + '</strong> ' +
+          '<span class="tag ' + td.severity + '">' + esc(t('sev_' + td.severity)) + '</span> ' + esc(td.assetName || '') +
+          '<div class="grid2"><label>' + esc(t('todo_owner')) + '<input type="text" data-todo-owner="' + esc(td.kind + ':' + td.title) + '" value="' + esc(td.owner || '') + '"></label>' +
+          '<label>' + esc(t('todo_due')) + '<input type="date" data-todo-due="' + esc(td.kind + ':' + td.title) + '" value="' + esc(td.due || '') + '"></label></div>' +
+          '<button class="btn" data-todo-go="' + esc(td.tab) + '" type="button">' + esc(t('todo_go')) + '</button></div>';
+      }).join('') + '</div>';
+  }
+  function taskCard(task) {
+    var steps = [1, 2, 3].map(function (i) { return t('task_' + task.id + '_' + i); });
+    return '<div class="card"><h3>' + esc(t('task_' + task.id)) + ' <span class="tag">' +
+      esc(t('task_mins').replace('{n}', task.mins)) + '</span></h3><ol style="font-size:1.1rem;line-height:1.7">' +
+      steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' +
+      '<label class="check"><input type="checkbox" data-task-done="' + task.id + '"' +
+      (state.tutorialDone[task.id] ? ' checked' : '') + '> ' + esc(t('task_done')) + '</label>' +
+      '<button class="btn" data-speak-task="' + task.id + '" type="button">🔊 ' + esc(t('speak')) + '</button></div>';
+  }
+  function viewLearn() {
+    var role = learnRole || (state.role === 'boss' ? 'boss' : (state.role === 'staff' ? 'staff' : 'admin'));
+    var path = SP.tutorialPath(role);
+    var faqs = SP.searchFaq(faqQuery);
+    return '<div class="card"><h2>' + esc(t('learn_title')) + '</h2><p>' + esc(t('learn_desc')) + '</p>' +
+      (state.practice ? '<p class="banner">' + esc(t('practice_banner')) + '</p>' : '') +
+      '<button class="btn primary big" id="tourStart" type="button">' + esc(t('tour_start')) + '</button>' +
+      (state.practice ? '<button class="btn" id="practiceExit" type="button">' + esc(t('practice_exit')) + '</button>'
+        : '<button class="btn" id="practiceStart" type="button">' + esc(t('practice_start')) + '</button>') +
+      '<button class="btn" id="learnPrint" type="button">' + esc(t('learn_print')) + '</button>' +
+      '<button class="btn" id="learnHtml" type="button">' + esc(t('learn_export_html')) + '</button>' +
+      '<button class="btn" id="learnMd" type="button">' + esc(t('learn_export_md')) + '</button></div>' +
+      '<div class="card"><h2>' + esc(t('role_path_title')) + '</h2><div class="seg">' +
+      ['boss', 'admin', 'staff', 'volunteer'].map(function (r) {
+        return '<button class="btn' + (role === r ? ' primary' : '') + '" data-learn-role="' + r + '" type="button">' + esc(t('role_' + r)) + '</button>';
+      }).join('') + '</div><h3>' + esc(t('org_scenario_title')) + '</h3><p>' + esc(t('org_scenario_' + state.orgType)) + '</p></div>' +
+      path.map(function (id) { return taskCard(SP.TUTORIAL_TASKS.filter(function (x) { return x.id === id; })[0]); }).join('') +
+      '<div class="card"><h2>' + esc(t('faq_title')) + '</h2>' +
+      '<input type="search" id="faqSearch" placeholder="' + esc(t('faq_search')) + '" value="' + esc(faqQuery) + '" style="width:100%;padding:12px;font-size:1.05rem">' +
+      faqs.map(function (f) {
+        return '<details><summary><strong>' + esc(t('faq_' + f.id + '_q')) + '</strong></summary><p>' + esc(t('faq_' + f.id + '_a')) + '</p></details>';
+      }).join('') + '<h3>' + esc(t('help_checklist_title')) + '</h3><p>' + esc(t('help_checklist')) + '</p></div>';
+  }
+  function checklist(items, prefix) {
+    return items.map(function (c) {
+      var id = typeof c === 'string' ? c : c.id; var ok = typeof c === 'string' ? state.guardDone[prefix + id] : c.ok;
+      return '<label class="check"><input type="checkbox" data-guard-done="' + prefix + id + '"' + (ok ? ' checked' : '') +
+        '> <span>' + esc(t(prefix === 'bk_' ? 'bk_' + id : (prefix === 'comp_' ? 'comp_' + id : id))) + '</span></label>';
+    }).join('');
+  }
+  function viewGuard() {
+    var b = SP.backupReview(state), sched = b.schedules, acct = SP.accountReview(state);
+    var life = SP.assetLifecycle(state), comp = SP.complianceReview(state), vend = SP.vendorReview(state);
+    var html = '<div class="card"><h2>' + esc(t('guard_title')) + '</h2><p>' + esc(t('guard_desc')) + '</p></div>' + todoCard(10);
+    html += '<div class="card"><h2>' + esc(t('guard_backup')) + '</h2><p>' + esc(t('guard_backup_desc')) + '</p>' +
+      '<p><strong>' + b.passed + '/' + b.total + '</strong> · ' + b.withBackup + '/' + b.assetCount + '</p>' + checklist(b.checks, 'bk_') +
+      '<h3>' + esc(t('guard_sched')) + '</h3><p class="muted">' + esc(t('guard_sched_desc')) + '</p>' +
+      (sched.rows.length ? sched.rows.map(function (r) {
+        return '<div class="action ' + (r.overdue ? 'critical' : 'low') + '"><strong>' + esc(r.name) + '</strong> ' +
+          esc(t('freq_' + r.freq)) + ' ' + esc(r.time) + ' · ' + esc(t('guard_retention')) + ' ' + r.retention + ' · ' +
+          esc(r.locations.join(', ')) + ' · ' + esc(t('guard_last_success')) + ': ' + esc(r.lastSuccess || t('unknown')) +
+          (r.overdue ? ' <span class="tag critical">🔴 ' + esc(t('guard_overdue')) + '</span>' : ' 🟢 ' + esc(t('guard_on_time'))) + '</div>';
+      }).join('') : '<p>🔴 ' + esc(t('guard_not_set')) + '（' + esc(sched.suggestedTime) + '）</p>') +
+      '<form id="schedForm"><div class="grid2">' +
+      '<label>' + esc(t('guard_sched_name')) + '<input name="name" required></label>' +
+      '<label>' + esc(t('guard_freq')) + '<select name="freq"><option value="daily">' + esc(t('freq_daily')) + '</option><option value="weekly" selected>' + esc(t('freq_weekly')) + '</option><option value="monthly">' + esc(t('freq_monthly')) + '</option></select></label>' +
+      '<label>' + esc(t('guard_time')) + '<input name="time" type="time" value="' + esc(sched.suggestedTime) + '"></label>' +
+      '<label>' + esc(t('guard_retention')) + '<input name="retention" type="number" min="1" value="7"></label>' +
+      '<label>' + esc(t('guard_locations')) + '<input name="locations" value="local,external,offline"></label>' +
+      '<label>' + esc(t('guard_owner')) + '<input name="owner"></label>' +
+      '<label>' + esc(t('guard_last_success')) + '<input name="lastSuccess" type="date"></label></div>' +
+      '<button class="btn primary" type="submit">' + esc(t('guard_sched_add')) + '</button></form>' +
+      '<p class="muted">' + esc(t('guard_self_backup')) + '</p><ol>' +
+      b.drillSteps.map(function (s) { return '<li>' + esc(t(s)) + '</li>'; }).join('') + '</ol></div>';
+    html += '<div class="card"><h2>' + esc(t('guard_account')) + '</h2><p>' + esc(t('guard_account_desc')) + '</p>' +
+      '<p>' + esc(t('guard_mfa_coverage')) + ': <strong>' + (acct.mfaCoverage === null ? '—' : acct.mfaCoverage + '%') + '</strong></p>' +
+      (acct.leftToClean.length ? '<p>🔴 ' + esc(t('guard_left_clean')) + ': ' + esc(acct.leftToClean.join(', ')) + '</p>' : '') +
+      (acct.shared.length ? '<p>🟡 ' + esc(t('guard_shared_warn')) + ': ' + esc(acct.shared.join(', ')) + '</p>' : '') +
+      (acct.noMfa.length ? '<p>🟡 ' + esc(t('guard_no_mfa')) + ': ' + esc(acct.noMfa.join(', ')) + '</p>' : '') +
+      '<form id="acctForm"><label>' + esc(t('guard_acct_name')) + '<input name="name" required></label>' +
+      '<label class="check"><input type="checkbox" name="mfa"> ' + esc(t('guard_acct_mfa')) + '</label>' +
+      '<label class="check"><input type="checkbox" name="shared"> ' + esc(t('guard_acct_shared')) + '</label>' +
+      '<label class="check"><input type="checkbox" name="left"> ' + esc(t('guard_acct_left')) + '</label>' +
+      '<button class="btn primary" type="submit">' + esc(t('guard_account_add')) + '</button></form>' +
+      '<p class="muted">' + esc(t('guard_pwd_policy')) + '</p></div>';
+    html += '<div class="card"><h2>' + esc(t('guard_phish')) + '</h2><p>' + esc(t('guard_phish_desc')) + '</p>' +
+      '<textarea id="phishText" rows="4" style="width:100%" placeholder="' + esc(t('guard_phish_placeholder')) + '"></textarea>' +
+      '<button class="btn primary" id="phishBtn" type="button">' + esc(t('guard_phish_check')) + '</button>' +
+      (phishResult ? '<p><strong>' + esc(t(phishResult.advice)) + '</strong></p><ul>' +
+        phishResult.flags.map(function (f) { return '<li>' + esc(t('phish_flag_' + f)) + '</li>'; }).join('') + '</ul>' : '') +
+      '<p>' + esc(t('guard_phish_report')) + '</p><p>' + esc(t('guard_quiz')) + '</p></div>';
+    html += '<div class="card"><h2>' + esc(t('guard_lifecycle')) + '</h2><p>' + esc(t('guard_lifecycle_desc')) + '</p>' +
+      '<p><strong>' + esc(t('guard_budget')) + ': ' + life.totalBudgetHKD.toLocaleString() + '</strong></p><ul>' +
+      life.rows.map(function (r) {
+        return '<li>' + esc(r.name) + ' · ' + esc(t('warranty_' + r.warrantyStatus)) + (r.eol ? ' · 🔴 ' + esc(t('guard_eol')) : '') +
+          (r.budgetHKD ? ' · HK$' + r.budgetHKD.toLocaleString() : '') + '</li>';
+      }).join('') + '</ul></div>';
+    html += '<div class="card"><h2>' + esc(t('guard_compliance')) + '</h2><p>' + esc(t('guard_compliance_desc')) + '</p>' + checklist(comp.items, 'comp_') + '</div>';
+    html += '<div class="card"><h2>' + esc(t('guard_trend')) + '</h2><p>' + esc(t('guard_trend_desc')) + '</p>' + trendSvg() + '</div>';
+    html += '<div class="card"><h2>' + esc(t('guard_vendor')) + '</h2><p>' + esc(t('guard_vendor_desc')) + '</p>' +
+      (vend.vendors.length ? '<ul>' + vend.vendors.map(function (v) {
+        return '<li>' + esc(v.name) + ' · ' + esc(t('guard_contract_until')) + ': ' + esc(v.contractUntil || t('unknown')) +
+          (v.expired ? ' 🔴 ' + esc(t('guard_expired')) : '') + '</li>';
+      }).join('') + '</ul>' : '<p>' + esc(t('guard_empty')) + '</p>') +
+      '<form id="vendorForm"><div class="grid2"><label>' + esc(t('guard_vendor_name')) + '<input name="name" required></label>' +
+      '<label>' + esc(t('guard_contract_until')) + '<input name="contractUntil" type="date"></label></div>' +
+      '<button class="btn primary" type="submit">' + esc(t('guard_vendor_add')) + '</button></form><ol>' +
+      vend.handoverSteps.map(function (s) { return '<li>' + esc(t(s)) + '</li>'; }).join('') + '</ol></div>';
+    html += '<div class="card"><h2>' + esc(t('incident_title')) + '</h2>' +
+      ((state.incidents || []).length ? (state.incidents || []).map(function (inc, i) {
+        return '<div class="action ' + (inc.severity || 'high') + '"><strong>' + esc(inc.title) + '</strong> ' +
+          esc(t(inc.status === 'closed' ? 'incident_closed' : 'incident_open')) + '<ol>' +
+          SP.incidentTimeline(inc).map(function (e) { return '<li>' + esc(e.at) + ' ' + esc(e.note) + '</li>'; }).join('') + '</ol>' +
+          (inc.status !== 'closed' ? '<button class="btn" data-incident-close="' + i + '" type="button">' + esc(t('incident_close')) + '</button>' : '') + '</div>';
+      }).join('') : '<p>' + esc(t('guard_empty')) + '</p>') +
+      '<form id="incidentForm"><label>' + esc(t('incident_name')) + '<input name="title" required></label>' +
+      '<button class="btn primary" type="submit">' + esc(t('incident_add')) + '</button></form></div>';
+    return html;
+  }
+  function renderTour() {
+    var el = document.getElementById('tourModal');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'tourModal'; el.className = 'modal';
+      el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); document.body.appendChild(el);
+    }
+    if (tourIdx < 0) { el.hidden = true; return; }
+    var step = SP.TOUR_STEPS[tourIdx];
+    el.hidden = false;
+    el.innerHTML = '<div class="modal-card"><p class="muted">' +
+      esc(t('tour_step').replace('{n}', tourIdx + 1).replace('{total}', SP.TOUR_STEPS.length)) + '</p>' +
+      '<p style="font-size:1.25rem;line-height:1.7">' + esc(t('tour_' + step.id)) + '</p>' +
+      '<button class="btn primary big" id="tourNext" type="button">' +
+      esc(t(tourIdx === SP.TOUR_STEPS.length - 1 ? 'tour_done' : 'tour_next')) + '</button>' +
+      '<button class="btn" id="tourSkip" type="button">' + esc(t('tour_skip')) + '</button></div>';
+    document.getElementById('tourNext').addEventListener('click', function () {
+      tourIdx++;
+      if (tourIdx >= SP.TOUR_STEPS.length) { tourIdx = -1; state.tutorialDone.tour = true; save(); render(); return; }
+      tab = SP.TOUR_STEPS[tourIdx].tab; render();
+    });
+    document.getElementById('tourSkip').addEventListener('click', function () { tourIdx = -1; render(); });
+    var target = step.target && document.getElementById(step.target);
+    if (target) { target.style.outline = '4px solid #e67e22'; target.scrollIntoView({ block: 'center' }); }
+  }
+  function tutorialText() {
+    var lines = [t('learn_title'), t('learn_desc'), ''];
+    SP.TUTORIAL_TASKS.forEach(function (task) {
+      lines.push(t('task_' + task.id) + ' (' + t('task_mins').replace('{n}', task.mins) + ')');
+      [1, 2, 3].forEach(function (i) { lines.push(i + '. ' + t('task_' + task.id + '_' + i)); });
+      lines.push('');
+    });
+    lines.push(t('faq_title'));
+    SP.FAQ_ITEMS.forEach(function (f) { lines.push(t('faq_' + f.id + '_q') + ' ' + t('faq_' + f.id + '_a')); });
+    lines.push('', t('help_checklist_title'), t('help_checklist'));
+    return lines.join('\n');
+  }
+
   function viewHelp() {
     var sources = [
       ['NVD (CVE/CVSS)', 'https://nvd.nist.gov/'],
@@ -899,7 +1094,7 @@
   }
 
   var VIEWS = { home: viewHome, scan: viewScan, assets: viewAssets, vulns: viewVulns, patch: viewPatch, network: viewNetwork,
-    cloud: viewCloud, ai: viewAI, report: viewReport, settings: viewSettings, help: viewHelp };
+    cloud: viewCloud, ai: viewAI, report: viewReport, learn: viewLearn, guard: viewGuard, settings: viewSettings, help: viewHelp };
 
   function recordHistory() {
     var score = SP.overallScore(state);
@@ -911,13 +1106,117 @@
   }
 
   function render() {
-    renderChrome();
+    renderChrome(); renderTour();
     $('view').innerHTML = VIEWS[tab]();
     bindView();
     save();
   }
 
   function bindView() {
+    /* v1.2.1/v1.3.0 bindings */
+    Array.prototype.forEach.call(document.querySelectorAll('[data-centre]'), function (b) {
+      b.addEventListener('click', function () { centreView = b.getAttribute('data-centre'); render(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-todo-go]'), function (b) {
+      b.addEventListener('click', function () { tab = b.getAttribute('data-todo-go'); render(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-todo-owner],[data-todo-due]'), function (el) {
+      el.addEventListener('change', function () {
+        var key = el.getAttribute('data-todo-owner') || el.getAttribute('data-todo-due');
+        state.todoMeta[key] = state.todoMeta[key] || {};
+        if (el.hasAttribute('data-todo-owner')) state.todoMeta[key].owner = el.value;
+        else state.todoMeta[key].due = el.value;
+        save();
+      });
+    });
+    var tourStart = $('tourStart');
+    if (tourStart) tourStart.addEventListener('click', function () { tourIdx = 0; tab = SP.TOUR_STEPS[0].tab; render(); });
+    var pStart = $('practiceStart');
+    if (pStart) pStart.addEventListener('click', function () {
+      practiceBackup = JSON.parse(JSON.stringify(state));
+      var keep = { lang: state.lang, mode: state.mode, tutorialDone: state.tutorialDone };
+      state = SP.makePracticeState(state); state.lang = keep.lang; state.mode = keep.mode;
+      state.tutorialDone = keep.tutorialDone; state.consent = true; state.wizardDone = true; render();
+    });
+    var pExit = $('practiceExit');
+    if (pExit) pExit.addEventListener('click', function () {
+      if (practiceBackup) { var done = state.tutorialDone; state = practiceBackup; state.tutorialDone = done; practiceBackup = null; }
+      render();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-learn-role]'), function (b) {
+      b.addEventListener('click', function () { learnRole = b.getAttribute('data-learn-role'); render(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-task-done]'), function (c) {
+      c.addEventListener('change', function () { state.tutorialDone[c.getAttribute('data-task-done')] = c.checked; save(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-speak-task]'), function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-speak-task');
+        speakText(t('task_' + id) + '。' + [1, 2, 3].map(function (i) { return t('task_' + id + '_' + i); }).join('。'));
+      });
+    });
+    var faq = $('faqSearch');
+    if (faq) faq.addEventListener('input', function () {
+      faqQuery = faq.value; var pos = faq.selectionStart; render();
+      var f2 = $('faqSearch'); if (f2) { f2.focus(); f2.setSelectionRange(pos, pos); }
+    });
+    var lp = $('learnPrint');
+    if (lp) lp.addEventListener('click', function () {
+      var area = document.getElementById('printArea');
+      if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
+      area.innerHTML = '<pre style="white-space:pre-wrap;font-family:sans-serif;line-height:1.7">' + esc(tutorialText()) + '</pre>';
+      document.body.classList.add('printing'); window.print();
+      setTimeout(function () { document.body.classList.remove('printing'); }, 500);
+    });
+    var lh = $('learnHtml');
+    if (lh) lh.addEventListener('click', function () {
+      download('shieldposture-tutorial.html', '<!DOCTYPE html><html lang="' + state.lang + '"><meta charset="utf-8"><title>' +
+        esc(t('learn_title')) + '</title><body style="font-family:sans-serif;max-width:820px;margin:24px auto;line-height:1.7"><pre style="white-space:pre-wrap">' +
+        esc(tutorialText()) + '</pre></body></html>', 'text/html');
+    });
+    var lm = $('learnMd');
+    if (lm) lm.addEventListener('click', function () { download('shieldposture-tutorial.md', '# ' + tutorialText(), 'text/markdown'); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-guard-done]'), function (c) {
+      c.addEventListener('change', function () { state.guardDone[c.getAttribute('data-guard-done')] = c.checked; save(); });
+    });
+    var sf = $('schedForm');
+    if (sf) sf.addEventListener('submit', function (ev) {
+      ev.preventDefault(); var fd = new FormData(sf);
+      state.backupSchedules.push({ name: fd.get('name'), freq: fd.get('freq'), time: fd.get('time'),
+        retention: Number(fd.get('retention')) || 7,
+        locations: String(fd.get('locations') || '').split(/[,，\s]+/).filter(Boolean),
+        owner: fd.get('owner') || '', lastSuccess: fd.get('lastSuccess') || '' });
+      render();
+    });
+    var af = $('acctForm');
+    if (af) af.addEventListener('submit', function (ev) {
+      ev.preventDefault(); var fd = new FormData(af);
+      state.accounts.push({ name: fd.get('name'), mfa: !!fd.get('mfa'), shared: !!fd.get('shared'),
+        status: fd.get('left') ? 'left' : 'active', cleaned: false });
+      render();
+    });
+    var pb = $('phishBtn');
+    if (pb) pb.addEventListener('click', function () { phishResult = SP.phishingCheck($('phishText').value); render(); });
+    var vf2 = $('vendorForm');
+    if (vf2) vf2.addEventListener('submit', function (ev) {
+      ev.preventDefault(); var fd = new FormData(vf2);
+      state.vendors.push({ name: fd.get('name'), contractUntil: fd.get('contractUntil') || '' }); render();
+    });
+    var inf = $('incidentForm');
+    if (inf) inf.addEventListener('submit', function (ev) {
+      ev.preventDefault(); var fd = new FormData(inf);
+      state.incidents.push({ title: fd.get('title'), status: 'open', severity: 'high',
+        timeline: [{ at: new Date().toISOString().slice(0, 10), note: t('incident_open') }] });
+      render();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-incident-close]'), function (b) {
+      b.addEventListener('click', function () {
+        var inc = state.incidents[Number(b.getAttribute('data-incident-close'))];
+        if (inc) { inc.status = 'closed'; inc.timeline.push({ at: new Date().toISOString().slice(0, 10), note: t('incident_closed') }); }
+        render();
+      });
+    });
+
     var scanBig = $('scanBigBtn');
     if (scanBig) scanBig.addEventListener('click', startScan);
     var pauseBtn = $('scanPauseBtn');
@@ -1555,7 +1854,7 @@
     ok(SP.reportData(state, 'pro', { mask: true }).assets.every(function (a) { return a.host.indexOf('192.168.1.1') < 0; }), 'report mask');
     ok(SP.vulnCsvRows(state, {}).length > 3, 'vuln csv rows');
     ok(Object.keys(SP.categorizedFindings(state)).length === 8, 'vc categories');
-    ok(SP.roleTabs('boss', 'general').length === 5, 'role tabs boss');
+    ok(SP.roleTabs('boss', 'general').length === 7, 'role tabs boss');
     ok(SP.roleTabs('staff', 'general').indexOf('cloud') < 0, 'role tabs staff limited');
     ok(SP.assignmentStatus({ status: 'open', due: '2020-01-01' }, '2026-12-19') === 'overdue', 'assignment overdue');
     ok(!document.querySelector('aside'), 'no ads internal');
@@ -1575,6 +1874,15 @@
     ok(SP.wifiFindings(state).length > 0, 'wifi findings demo');
     ok(SP.aiAdvisor(state).top5.length === 5, 'ai advisor top5');
     ok(document.body.textContent.indexOf(t('intel_title')) >= 0, 'intel centre visible');
+    ok(SP.TUTORIAL_TASKS.length === 7, 'tutorial tasks 7');
+    ok(SP.tutorialPath('volunteer').length === 2, 'tutorial role path');
+    ok(SP.searchFaq('密碼').length >= 1, 'faq search');
+    ok(SP.practiceIsolationOk({assets:[{id:'real'}]}, SP.makePracticeState(state)), 'practice isolation');
+    ok(SP.securityCentre(state).isSoc === false, 'centre honest not SOC');
+    ok(SP.unifiedTodos(state).length > 0, 'unified todos');
+    ok(SP.backupScheduleReview({orgType:'school',backupSchedules:[{name:'x',freq:'daily',lastSuccess:'2020-01-01'}]}).overdueCount === 1, 'backup missed alert');
+    ok(SP.phishingCheck('即刻俾密碼').level !== 'low', 'phishing check');
+    ok(document.body.textContent.indexOf(t('centre_title')) >= 0, 'security centre visible');
     ok(document.documentElement.scrollWidth <= window.innerWidth + 1, 'no horizontal overflow');
     var pre = document.createElement('pre'); pre.id = 'autotest-results';
     pre.textContent = results.join('\n'); document.body.appendChild(pre);

@@ -1,7 +1,7 @@
 /* ShieldPosture HK service worker: cache app shell for offline use.
    First open needs network (web version); afterwards works offline.
    Never caches user data or API responses. */
-const CACHE = 'shieldposture-hk-v1.2.0';
+const CACHE = 'shieldposture-hk-v1.3.0';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/core.js', 'js/i18n.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {

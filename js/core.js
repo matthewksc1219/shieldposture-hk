@@ -4,7 +4,7 @@ Works in browser (window.SP) and Node (module.exports) for tests. */
 (function (root) {
 'use strict';
 
-var VERSION = '1.2.0';
+var VERSION = '1.3.0';
 var RISKY_PORTS = { 21: 'FTP', 23: 'Telnet', 445: 'SMB', 3389: 'RDP', 5900: 'VNC', 6379: 'Redis', 27017: 'MongoDB'};
 var SEV_DEDUCT = { critical: 15, high: 10, medium: 5, low: 2};
 var SEV_ORDER = { critical: 0, high: 1, medium: 2, low: 3, info: 4};
@@ -583,6 +583,9 @@ return '';
       updatePlan: updateRecommendations(state),
       aiAdvisor: aiAdvisor(state),
       cloudProviders: (state.cloudSnapshots||[]).map(function(s){ return {provider:s.provider, findings: cloudSnapshotFindings(s).map(function(f){return f.code;})}; }),
+      guard: { backupSchedules: backupScheduleReview(state), backup321: backupReview(state).passed + '/' + backupReview(state).total,
+        accounts: accountReview(state), lifecycleBudgetHKD: assetLifecycle(state).totalBudgetHKD,
+        complianceCertification: false, centre: securityCentre(state), todos: unifiedTodos(state).length },
       uncovered: uncoveredList(state, state.cloudDone || {})
     };
     if (kind === 'pro') {
@@ -666,11 +669,11 @@ return '';
 
   /* ---------- company-internal roles & assignment ---------- */
   function roleTabs(role, mode) {
-    if (role === 'boss') return ['home', 'scan', 'network', 'report', 'help'];
-    if (role === 'staff') return ['home', 'scan', 'patch', 'report', 'help'];
+    if (role === 'boss') return ['home', 'scan', 'network', 'report', 'learn', 'guard', 'help'];
+    if (role === 'staff') return ['home', 'scan', 'patch', 'report', 'learn', 'guard', 'help'];
     return mode === 'advanced'
-      ? ['home', 'scan', 'assets', 'vulns', 'patch', 'network', 'cloud', 'ai', 'report', 'settings', 'help']
-      : ['home', 'scan', 'vulns', 'network', 'assets', 'patch', 'report', 'settings', 'help'];
+      ? ['home', 'scan', 'assets', 'vulns', 'patch', 'network', 'cloud', 'ai', 'report', 'learn', 'guard', 'settings', 'help']
+      : ['home', 'scan', 'vulns', 'network', 'assets', 'patch', 'report', 'learn', 'guard', 'settings', 'help'];
   }
   function assignmentStatus(assignment, today) {
     if (!assignment) return 'open';
@@ -1186,6 +1189,237 @@ function aiAdvisor(state){
     disclaimer:'AI 只做防守分析同建議，唔攻擊、唔自動封鎖/改設定/安裝；所有行動要人批准，重要決定請人核實。'};
 }
 
+/* ---------- v1.2.1: tutorial centre (defensive teaching only) ---------- */
+var TOUR_STEPS=[
+ {id:'welcome',tab:'home',target:'scanBigBtn'},{id:'scan',tab:'scan',target:''},
+ {id:'assets',tab:'assets',target:''},{id:'report',tab:'report',target:''},
+ {id:'learn',tab:'learn',target:''},{id:'guard',tab:'guard',target:''},{id:'help',tab:'help',target:''}];
+var TUTORIAL_TASKS=[
+ {id:'first_scan',mins:5,steps:3},{id:'add_room',mins:5,steps:3},{id:'read_report',mins:5,steps:3},
+ {id:'update_flow',mins:10,steps:3},{id:'wifi_check',mins:5,steps:3},{id:'ai_advisor',mins:5,steps:3},
+ {id:'central_server',mins:15,steps:3}];
+var ROLE_PATHS={boss:['read_report','ai_advisor'],admin:['first_scan','add_room','update_flow','wifi_check','central_server'],
+ staff:['first_scan','read_report'],volunteer:['first_scan','read_report']};
+var FAQ_ITEMS=[
+ {id:'password_leak',kw:'密碼 password 流出 洩漏 泄露 leak'},
+ {id:'scan_break',kw:'掃描 整壞 壞機 scan break 影響'},
+ {id:'red_light',kw:'紅燈 紅色 red 嚴重 點算'},
+ {id:'update_wrong',kw:'更新 裝錯 還原 update restore 復原'},
+ {id:'who_sees',kw:'邊個 睇到 資料 上傳 私隱 privacy upload'},
+ {id:'no_it',kw:'冇 IT 無人 唔識 電腦 staff help'},
+ {id:'wifi_guest',kw:'wifi 訪客 guest 隔離 密碼'},
+ {id:'suspect_msg',kw:'釣魚 詐騙 電郵 訊息 qr phishing scam'}];
+function tutorialPath(role){ return (ROLE_PATHS[role]||ROLE_PATHS.admin).slice(); }
+function searchFaq(query){
+  var q=String(query||'').trim().toLowerCase(); if(!q) return FAQ_ITEMS.slice();
+  return FAQ_ITEMS.filter(function(f){ return (f.id+' '+f.kw).toLowerCase().indexOf(q)>=0; });
+}
+function makePracticeState(state){
+  var d=demoData((state&&state.orgType)||'company');
+  var p=clone(state||{}); p.assets=d.assets; p.vulns=d.vulns; p.rooms=d.rooms||[];
+  p.wifi=d.wifi; p.demo=true; p.practice=true; p.diagrams={}; p.scanHistory=[];
+  return p;
+}
+function practiceIsolationOk(real,practice){
+  return !!practice && practice.practice===true && practice.assets!==real.assets &&
+    JSON.stringify(practice.assets)!==JSON.stringify(real.assets||[]);
+}
+
+/* ---------- v1.3.0: defence strengthening ---------- */
+function backupReview(state){
+  var assets=(state&&state.assets)||[]; var info=(state&&state.backupInfo)||{};
+  var withBackup=assets.filter(function(a){return a.checks&&a.checks.backup;}).length;
+  var checks=[
+   {id:'copies3',ok:(info.copies||0)>=3},{id:'media2',ok:(info.media||0)>=2},
+   {id:'offsite1',ok:!!info.offsite},{id:'offline',ok:!!info.offline},
+   {id:'encrypted',ok:!!info.encrypted},{id:'restore_tested',ok:!!info.lastRestoreTest},
+   {id:'coverage',ok:assets.length>0&&withBackup===assets.length}];
+  var passed=checks.filter(function(c){return c.ok;}).length;
+  return {checks:checks,passed:passed,total:checks.length,withBackup:withBackup,assetCount:assets.length,
+    drillSteps:['drill_pick','drill_restore','drill_open','drill_record','drill_fix'],schedules:backupScheduleReview(state)};
+}
+function accountReview(state){
+  var accts=(state&&state.accounts)||[];
+  var active=accts.filter(function(a){return a.status!=='left';});
+  var mfa=active.filter(function(a){return a.mfa;}).length;
+  return {total:accts.length,active:active.length,mfa:mfa,
+    mfaCoverage:active.length?Math.round(mfa/active.length*100):null,
+    leftToClean:accts.filter(function(a){return a.status==='left'&&!a.cleaned;}).map(function(a){return a.name;}),
+    shared:active.filter(function(a){return a.shared;}).map(function(a){return a.name;}),
+    noMfa:active.filter(function(a){return !a.mfa;}).map(function(a){return a.name;}),
+    collectsPasswords:false};
+}
+function phishingCheck(text){
+  var s=String(text||''); var low=s.toLowerCase(); var flags=[];
+  if(/密碼|驗證碼|password|one-time code|otp/.test(low)) flags.push('asks_secret');
+  if(/即刻|立即|urgent|24小時|凍結|停用|suspend/.test(low)) flags.push('urgency');
+  if(/中獎|獎金|退款|refund|prize|免費送/.test(low)) flags.push('too_good');
+  var urls=s.match(/https?:\/\/[^\s]+/gi)||[];
+  urls.forEach(function(u){ if(/bit\.ly|tinyurl|t\.co\/|@/.test(u)) flags.push('short_link'); });
+  if(urls.length&&/銀行|bank|政府|gov|學校|school/.test(low)&&!/\.gov\.hk|\.edu\.hk/.test(low)) flags.push('impersonation');
+  if(/附件|attachment|\.zip|\.exe/.test(low)) flags.push('attachment');
+  var level=flags.length>=3?'high':(flags.length?'medium':'low');
+  return {flags:flags,level:level,autoOpen:false,advice:'phish_advice_'+level};
+}
+var REPLACEMENT_COST={windows:6000,linux:5000,macos:9000,network:2500,cloud:0,web:0};
+function assetLifecycle(state,today){
+  today=today||new Date().toISOString().slice(0,10);
+  var rows=((state&&state.assets)||[]).map(function(a){
+    var eol=!!(a.checks&&a.checks.eol);
+    var warranty=a.warrantyUntil||''; var expired=warranty&&warranty<today;
+    var soon=warranty&&!expired&&warranty<new Date(Date.parse(today)+180*864e5).toISOString().slice(0,10);
+    return {id:a.id,name:a.name,type:a.type,eol:eol,warrantyUntil:warranty,
+      warrantyStatus:!warranty?'unknown':(expired?'expired':(soon?'soon':'ok')),
+      budgetHKD:(eol||expired)?(REPLACEMENT_COST[a.type]||3000):0};
+  });
+  return {rows:rows,totalBudgetHKD:rows.reduce(function(s,r){return s+r.budgetHKD;},0),
+    eolCount:rows.filter(function(r){return r.eol;}).length,estimateOnly:true};
+}
+function complianceReview(state){
+  var b=backupReview(state), a=accountReview(state);
+  var items=[
+   {id:'pdpo_purpose',ok:null},{id:'pdpo_minimise',ok:null},{id:'pdpo_access',ok:a.shared.length===0},
+   {id:'mfa',ok:a.mfaCoverage===100},{id:'backup',ok:b.passed>=5},
+   {id:'updates',ok:!allFindings(state).some(function(f){return f.code==='updates_overdue'||f.code==='eol_os';})},
+   {id:'incident_plan',ok:null},{id:'staff_notice',ok:null}];
+  return {items:items,certification:false,note:'self_check_only_not_certification'};
+}
+function trendReview(state){
+  var hist=((state&&state.scanHistory)||[]).slice();
+  var patch=(state&&state.patchApproved)||{};
+  var approved=Object.keys(patch).filter(function(k){return patch[k];}).length;
+  var findings=allFindings(state).length;
+  return {points:hist.map(function(h){return {date:h.date,score:h.score};}),
+    delta:hist.length>=2?hist[hist.length-1].score-hist[hist.length-2].score:null,
+    approved:approved,openFindings:findings,
+    patchRate:(approved+findings)?Math.round(approved/(approved+findings)*100):null,
+    schedule:(state&&state.scanSchedule)||'weekly'};
+}
+function vendorReview(state,today){
+  today=today||new Date().toISOString().slice(0,10);
+  var vendors=(state&&state.vendors)||[];
+  return {vendors:vendors.map(function(v){return {name:v.name,access:v.access||'',
+      contractUntil:v.contractUntil||'',expired:!!(v.contractUntil&&v.contractUntil<today),
+      mfa:!!v.mfa,leastPrivilege:!!v.leastPrivilege};}),
+    handoverSteps:['vendor_list','vendor_revoke','vendor_passwords','vendor_docs','vendor_confirm']};
+}
+
+/* ---------- v1.2.0: update advisor + safe update flow (never auto-install) ---------- */
+function updateRecommendations(state){
+  var out=[];
+  (state.assets||[]).forEach(function(a){
+    var c=a.checks||{};
+    if(c.eol) out.push({assetId:a.id,assetName:a.name,kind:'os_upgrade',urgency:'high',reboot:true,effortMins:120,
+      risk:'已過支援期，唔好亂升：先核對硬件要求同軟件相容，唔得就規劃更換/隔離',source:'廠商官方支援週期頁面'});
+    else if(c.updates==='overdue') out.push({assetId:a.id,assetName:a.name,kind:'security_update',urgency:'critical',reboot:true,effortMins:45,
+      risk:'已知漏洞未修，優先更新',source:'官方更新渠道'});
+    else if(c.updates==='pending') out.push({assetId:a.id,assetName:a.name,kind:'security_update',urgency:'medium',reboot:true,effortMins:30,
+      risk:'有更新未安裝',source:'官方更新渠道'});
+  });
+  wifiAps(state).forEach(function(ap){
+    if(ap.firmwareOutdated) out.push({assetId:ap.id||'',assetName:ap.ssid,kind:'firmware',urgency:'medium',reboot:true,effortMins:30,
+      risk:'AP/路由器韌體過舊；更新期間全房 WiFi 中斷，揀非繁忙時間',source:'廠商官方韌體頁面'});
+  });
+  (state.vulns||[]).filter(function(v){return v.kev;}).forEach(function(v){
+    out.push({assetId:(v.assetIds||[])[0]||'',assetName:v.title,kind:'kev_patch',urgency:'critical',reboot:true,effortMins:v.effortMins||30,
+      risk:'已知俾人利用緊（KEV），最優先',source:v.source||'CISA KEV',url:v.url||''});
+  });
+  var order={critical:0,high:1,medium:2,low:3};
+  out.sort(function(x,y){return order[x.urgency]-order[y.urgency];});
+  return out;
+}
+/* Pre-update compatibility gate: mismatch = red stop, do not proceed. */
+function checkUpdateCompatibility(asset,target){
+  target=target||{}; var problems=[];
+  if(target.model&&asset.model&&String(target.model).toLowerCase()!==String(asset.model).toLowerCase()) problems.push('model_mismatch');
+  if(target.arch&&asset.arch&&String(target.arch).toLowerCase()!==String(asset.arch).toLowerCase()) problems.push('arch_mismatch');
+  if(target.language&&asset.language&&target.language!==asset.language) problems.push('language_mismatch');
+  if(target.minRamGB&&asset.ramGB&&asset.ramGB<target.minRamGB) problems.push('ram_insufficient');
+  if(target.official!==true) problems.push('not_official_channel');
+  if(target.checksumVerified!==true) problems.push('checksum_unverified');
+  if(target.knownConflicts&&target.knownConflicts.length) problems.push('known_conflict');
+  return {ok:problems.length===0,problems:problems,stop:problems.length>0};
+}
+var UPDATE_FLOW_STEPS=['backup','pilot','offpeak','update','postcheck','rollout','rollback_plan'];
+function updateFlow(orgType){
+  var offpeak={school:'避開上課/考試時間',carehome:'避開派藥/交更時間',ngo:'避開活動/服務時間',church:'避開崇拜/聚會時間',company:'避開繁忙工作時間'}[orgType]||'揀非繁忙時間';
+  return UPDATE_FLOW_STEPS.map(function(id){ return {id:id,note:id==='offpeak'?offpeak:''}; });
+}
+
+/* v1.3.0 scheduled backup: schedule/remind/check records only; never accesses or copies organisation files. */
+var BACKUP_TIME_TEMPLATES={school:'16:30',carehome:'21:30',ngo:'18:30',church:'22:00',company:'23:00'};
+var BACKUP_FREQ_HOURS={daily:24,weekly:168,monthly:720};
+function backupScheduleReview(state,now){
+  now=now?Date.parse(now):Date.now();
+  var rows=((state&&state.backupSchedules)||[]).map(function(b){
+    var last=b.lastSuccess?Date.parse(b.lastSuccess):null;
+    var limit=(BACKUP_FREQ_HOURS[b.freq]||168)*3600e3;
+    var overdue=!last||(now-last)>limit*1.5;
+    var locs=b.locations||[];
+    return {name:b.name,freq:b.freq||'weekly',time:b.time||BACKUP_TIME_TEMPLATES[state.orgType||'company']||'23:00',
+      retention:b.retention||3,locations:locs,owner:b.owner||'',lastSuccess:b.lastSuccess||'',
+      lastStatus:b.lastStatus||'',overdue:overdue,
+      has321:locs.length>=3,hasOffline:locs.indexOf('offline')>=0||locs.indexOf('external')>=0,
+      verified:!!b.lastRestoreTest};
+  });
+  return {rows:rows,scheduled:rows.length,overdueCount:rows.filter(function(r){return r.overdue;}).length,
+    suggestedTime:BACKUP_TIME_TEMPLATES[(state&&state.orgType)||'company']||'23:00',
+    accessesFiles:false,selfBackupReminder:true};
+}
+
+/* v1.3.0 integrated security centre: periodic checks + live intel + todo follow-up.
+   Honest positioning: NOT a SOC, NOT 24h monitoring, NOT real-time intrusion detection. */
+function securityCentre(state){
+  var cats=categorizedFindings(state); var catStatus={};
+  Object.keys(cats).forEach(function(k){
+    var sev=cats[k].map(function(f){return f.severity;});
+    catStatus[k]=sev.indexOf('critical')>=0||sev.indexOf('high')>=0?'red':(cats[k].length?'yellow':'green');
+  });
+  var sched=backupScheduleReview(state), acct=accountReview(state), adv=aiAdvisor(state);
+  var overdue=Object.keys(state.assignments||{}).filter(function(k){
+    return assignmentStatus(state.assignments[k],new Date().toISOString().slice(0,10))==='overdue';}).length;
+  var incidents=(state.incidents||[]).filter(function(i){return i.status!=='closed';});
+  return {score:overallScore(state),categories:catStatus,
+    backup:{scheduled:sched.scheduled,overdue:sched.overdueCount},
+    accounts:{mfaCoverage:acct.mfaCoverage,leftToClean:acct.leftToClean.length,shared:acct.shared.length},
+    wifiFindings:wifiFindings(state).length,
+    cloudFindings:(state.cloudSnapshots||[]).reduce(function(s,c){return s+cloudSnapshotFindings(c).length;},0),
+    intelRelated:(state.vulns||[]).filter(function(v){return v.kev;}).length,
+    aiTop5:adv.top5,overduePatches:overdue,openIncidents:incidents.length,
+    anomalies:adv.anomalies.length,isSoc:false,realtimeIntrusionDetection:false};
+}
+function unifiedTodos(state){
+  var todos=[];
+  allFindings(state).slice(0,20).forEach(function(f){
+    todos.push({kind:'risk',title:f.code,assetName:f.assetName||'',severity:f.severity,
+      effortMins:f.effortMins||30,tab:'vulns',owner:'',due:''});
+  });
+  backupScheduleReview(state).rows.filter(function(r){return r.overdue;}).forEach(function(r){
+    todos.push({kind:'backup_missed',title:r.name,severity:'high',tab:'guard',owner:r.owner,due:''});
+  });
+  if(!(state.backupSchedules||[]).length)
+    todos.push({kind:'backup_not_set',title:'backup_not_set',severity:'medium',tab:'guard',owner:'',due:''});
+  accountReview(state).leftToClean.forEach(function(n){
+    todos.push({kind:'account_cleanup',title:n,severity:'high',tab:'guard',owner:'',due:''});
+  });
+  accountReview(state).noMfa.forEach(function(n){
+    todos.push({kind:'mfa',title:n,severity:'medium',tab:'guard',owner:'',due:''});
+  });
+  complianceReview(state).items.filter(function(i){return i.ok===false;}).forEach(function(i){
+    todos.push({kind:'compliance',title:i.id,severity:'medium',tab:'guard',owner:'',due:''});
+  });
+  (state.incidents||[]).filter(function(i){return i.status!=='closed';}).forEach(function(i){
+    todos.push({kind:'incident',title:i.title,severity:i.severity||'high',tab:'guard',owner:i.owner||'',due:i.due||''});
+  });
+  var rank={critical:0,high:1,medium:2,low:3};
+  var saved=state.todoMeta||{};
+  todos.forEach(function(td){ var m=saved[td.kind+':'+td.title]; if(m){td.owner=m.owner||td.owner;td.due=m.due||td.due;} });
+  return todos.sort(function(a,b){return (rank[a.severity]||9)-(rank[b.severity]||9);});
+}
+function incidentTimeline(incident){
+  return ((incident&&incident.timeline)||[]).slice().sort(function(a,b){return String(a.at).localeCompare(String(b.at));});
+}
+
 var api = { VERSION: VERSION, RISKY_PORTS: RISKY_PORTS, demoData: demoData, assetFindings: assetFindings,
 vulnSeverity: vulnSeverity, allFindings: allFindings, assetScore: assetScore, overallScore: overallScore,
 scoreBand: scoreBand, topActions: topActions, fixCommand: fixCommand, patchPlan: patchPlan,
@@ -1196,7 +1430,7 @@ localAnalysis: localAnalysis, SCAN_CATEGORIES: SCAN_CATEGORIES, scanPlan: scanPl
     uncoveredList: uncoveredList, diffScans: diffScans, maskValue: maskValue,
     reportData: reportData, vulnCsvRows: vulnCsvRows, VULN_CATEGORIES: VULN_CATEGORIES,
     findingCategory: findingCategory, categorizedFindings: categorizedFindings, roleTabs: roleTabs, assignmentStatus: assignmentStatus, buildDiagram: buildDiagram, mergeDiagram: mergeDiagram,
-    autoLayout: autoLayout, nodeHealth: nodeHealth, ROOM_TEMPLATES: ROOM_TEMPLATES, ORG_TEMPLATES: ORG_TEMPLATES, applyOrgTemplate: applyOrgTemplate, orgRoleKey: orgRoleKey, CLOUD_ROOM: CLOUD_ROOM, UNASSIGNED_ROOM: UNASSIGNED_ROOM, normalizeRoom: normalizeRoom, effectiveRooms: effectiveRooms, roomById: roomById, assetRoomId: assetRoomId, addRoom: addRoom, renameRoom: renameRoom, deleteRoom: deleteRoom, assignAssets: assignAssets, roomSummary: roomSummary, roomCsvRows: roomCsvRows, parseRoomCSV: parseRoomCSV, applyRoomImport: applyRoomImport, filterDiagram: filterDiagram, CLOUD_CHECKS: CLOUD_CHECKS, AI_PROVIDERS: AI_PROVIDERS, guessProvider: guessProvider, wifiAps: wifiAps, wifiFindings: wifiFindings, INTEL_SOURCES: INTEL_SOURCES, parseKEV: parseKEV, parseNVD: parseNVD, intelFreshness: intelFreshness, matchIntel: matchIntel, CLOUD_PROVIDERS: CLOUD_PROVIDERS, cloudSnapshotFindings: cloudSnapshotFindings, updateRecommendations: updateRecommendations, checkUpdateCompatibility: checkUpdateCompatibility, UPDATE_FLOW_STEPS: UPDATE_FLOW_STEPS, updateFlow: updateFlow, aiAdvisor: aiAdvisor};
+    autoLayout: autoLayout, nodeHealth: nodeHealth, ROOM_TEMPLATES: ROOM_TEMPLATES, ORG_TEMPLATES: ORG_TEMPLATES, applyOrgTemplate: applyOrgTemplate, orgRoleKey: orgRoleKey, CLOUD_ROOM: CLOUD_ROOM, UNASSIGNED_ROOM: UNASSIGNED_ROOM, normalizeRoom: normalizeRoom, effectiveRooms: effectiveRooms, roomById: roomById, assetRoomId: assetRoomId, addRoom: addRoom, renameRoom: renameRoom, deleteRoom: deleteRoom, assignAssets: assignAssets, roomSummary: roomSummary, roomCsvRows: roomCsvRows, parseRoomCSV: parseRoomCSV, applyRoomImport: applyRoomImport, filterDiagram: filterDiagram, CLOUD_CHECKS: CLOUD_CHECKS, AI_PROVIDERS: AI_PROVIDERS, guessProvider: guessProvider, wifiAps: wifiAps, wifiFindings: wifiFindings, INTEL_SOURCES: INTEL_SOURCES, parseKEV: parseKEV, parseNVD: parseNVD, intelFreshness: intelFreshness, matchIntel: matchIntel, CLOUD_PROVIDERS: CLOUD_PROVIDERS, cloudSnapshotFindings: cloudSnapshotFindings, updateRecommendations: updateRecommendations, checkUpdateCompatibility: checkUpdateCompatibility, UPDATE_FLOW_STEPS: UPDATE_FLOW_STEPS, updateFlow: updateFlow, aiAdvisor: aiAdvisor, TOUR_STEPS: TOUR_STEPS, TUTORIAL_TASKS: TUTORIAL_TASKS, ROLE_PATHS: ROLE_PATHS, FAQ_ITEMS: FAQ_ITEMS, tutorialPath: tutorialPath, searchFaq: searchFaq, makePracticeState: makePracticeState, practiceIsolationOk: practiceIsolationOk, backupReview: backupReview, accountReview: accountReview, phishingCheck: phishingCheck, assetLifecycle: assetLifecycle, complianceReview: complianceReview, trendReview: trendReview, vendorReview: vendorReview, BACKUP_TIME_TEMPLATES: BACKUP_TIME_TEMPLATES, backupScheduleReview: backupScheduleReview, securityCentre: securityCentre, unifiedTodos: unifiedTodos, incidentTimeline: incidentTimeline};
 if (typeof module!== 'undefined' && module.exports) module.exports = api;
 root.SP = api;
 })(typeof window!== 'undefined'? window: globalThis);

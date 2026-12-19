@@ -117,7 +117,7 @@ ok(marked.os.some(f => f.mark === 'accept' && f.markReason === 'test'), 'risk ma
 
 
 /* company-internal: roles, assignment, credential safety */
-eq(JSON.stringify(SP.roleTabs('boss', 'general')), JSON.stringify(['home','scan','network','report','help']), 'boss tabs');
+eq(JSON.stringify(SP.roleTabs('boss', 'general')), JSON.stringify(['home','scan','network','report','learn','guard','help']), 'boss tabs');
 ok(!SP.roleTabs('staff', 'advanced').includes('cloud'), 'staff no cloud tab');
 ok(SP.roleTabs('admin', 'advanced').includes('vulns'), 'admin advanced tabs');
 eq(SP.assignmentStatus({ status: 'open', due: '2020-01-01' }, '2026-12-19'), 'overdue', 'assignment overdue');
@@ -269,6 +269,58 @@ const anon2=JSON.stringify(SP.anonymizedSummary(SP.demoData()));
 ok(!/192\.168|OFFICE-PC|password/i.test(anon2),'anonymized summary no sensitive fields');
 ok(SP.reportData(SP.demoData(),'simple').updatePlan.length>0,'report update plan');
 ok(SP.reportData(SP.demoData(),'simple').wifi.apCount===2,'report wifi section');
+
+
+/* v1.2.1 tutorial + v1.3.0 defence/centre */
+eq(SP.TUTORIAL_TASKS.length,7,'tutorial tasks 7');
+eq(SP.TOUR_STEPS.length,7,'tour steps');
+eq(SP.tutorialPath('boss').join(','),'read_report,ai_advisor','role path boss');
+eq(SP.tutorialPath('volunteer').length,2,'role path volunteer');
+ok(SP.searchFaq('密碼').some(f=>f.id==='password_leak'),'faq search password');
+ok(SP.searchFaq('紅燈').some(f=>f.id==='red_light'),'faq search red');
+eq(SP.searchFaq('').length,8,'faq all');
+const realState={orgType:'school',assets:[{id:'real-1',name:'REAL'}],vulns:[]};
+const practice=SP.makePracticeState(realState);
+ok(SP.practiceIsolationOk(realState,practice),'practice isolation');
+practice.assets[0].name='CHANGED';
+eq(realState.assets[0].name,'REAL','practice does not touch real data');
+const schedState={orgType:'carehome',assets:[],vulns:[],backupSchedules:[
+ {name:'派藥系統',freq:'daily',time:'21:30',retention:14,locations:['local','external','offline'],owner:'護士主管',lastSuccess:'2026-12-18'},
+ {name:'辦公文件',freq:'weekly',retention:4,locations:['local','cloud'],lastSuccess:'2026-12-18'}]};
+const sched=SP.backupScheduleReview(schedState,'2026-12-19T12:00:00');
+eq(sched.suggestedTime,'21:30','carehome backup time template');
+eq(sched.overdueCount,0,'backup on time');
+ok(sched.rows[0].has321&&sched.rows[0].hasOffline,'backup 3-2-1 offline');
+eq(sched.accessesFiles,false,'backup scheduler never accesses files');
+eq(SP.backupScheduleReview({orgType:'school',backupSchedules:[{name:'x',freq:'daily',lastSuccess:'2026-12-01'}]},'2026-12-19').overdueCount,1,'missed backup red alert');
+eq(SP.backupScheduleReview({orgType:'school',backupSchedules:[]}).scheduled,0,'backup not set listed');
+const acct=SP.accountReview({accounts:[{name:'a',mfa:true},{name:'b',shared:true},{name:'c',status:'left'}]});
+eq(acct.mfaCoverage,50,'mfa coverage');
+eq(acct.leftToClean[0],'c','leaver cleanup list');
+eq(acct.shared[0],'b','shared account warning');
+eq(acct.collectsPasswords,false,'accounts never collect passwords');
+const phish=SP.phishingCheck('即刻撳連結俾驗證碼 http://bit.ly/abc');
+ok(phish.level==='high'&&phish.autoOpen===false,'phishing high, never auto-open');
+eq(SP.phishingCheck('明天會議改三點').level,'low','phishing low');
+const life=SP.assetLifecycle({assets:[{id:'1',name:'old',type:'windows',checks:{eol:true},warrantyUntil:'2020-01-01'}]},'2026-12-19');
+ok(life.eolCount===1&&life.totalBudgetHKD===6000&&life.estimateOnly,'lifecycle budget estimate');
+const comp=SP.complianceReview(SP.demoData());
+eq(comp.certification,false,'compliance not certification');
+ok(comp.items.length===8,'compliance checklist 8');
+const trend=SP.trendReview({assets:[],vulns:[],scanHistory:[{date:'2026-12-01',score:60},{date:'2026-12-19',score:80}],patchApproved:{a:true}});
+eq(trend.delta,20,'trend delta');
+const vend=SP.vendorReview({vendors:[{name:'外判IT',contractUntil:'2020-01-01'}]},'2026-12-19');
+ok(vend.vendors[0].expired&&vend.handoverSteps.length===5,'vendor expiry + handover');
+const centre=SP.securityCentre(SP.demoData('school'));
+eq(Object.keys(centre.categories).length,8,'centre eight categories');
+ok(centre.isSoc===false&&centre.realtimeIntrusionDetection===false,'centre honest positioning');
+const todos=SP.unifiedTodos(Object.assign(SP.demoData(),{backupSchedules:[],accounts:[{name:'left1',status:'left'}]}));
+ok(todos.some(x=>x.kind==='backup_not_set')&&todos.some(x=>x.kind==='account_cleanup'),'unified todos merge sources');
+ok(todos.every(x=>x.tab),'todos link to features');
+eq(SP.incidentTimeline({timeline:[{at:'2026-12-19',note:'b'},{at:'2026-12-18',note:'a'}]})[0].note,'a','incident timeline sorted');
+ok(SP.reportData(schedState,'simple').guard.backupSchedules.scheduled===2,'report lists scheduled backups');
+ok(SP.reportData({assets:[],vulns:[],backupSchedules:[]},'simple').guard.backupSchedules.scheduled===0,'report lists backup not set');
+ok(SP.roleTabs('staff','general').includes('learn')&&SP.roleTabs('staff','general').includes('guard'),'learn/guard tabs all roles');
 
 /* i18n alignment */
 const langs = I18N.LANGS;
