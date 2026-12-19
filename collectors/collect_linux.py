@@ -8,7 +8,9 @@ Changes NOTHING, uploads NOTHING, stdlib only, no root needed for most items
 (some report null = unknown, honestly). Only run on machines you own or are
 authorised for. Read this file before running it.
 
-Usage: python3 collect_linux.py [output.json]
+Usage: python3 collect_linux.py [output.json] [network-label]
+Network label example: net-lan-staff or "Staff LAN". It only labels which
+institution network this collector belongs to; never enter a WiFi password.
 """
 import datetime
 import json
@@ -86,11 +88,83 @@ def firewall_status():
     return None  # unknown without privileges/tools — honest null
 
 
-def antivirus_status():
-    for tool in ("clamdscan", "clamscan", "freshclam"):
+EDR_TOOLS = [("CrowdStrike Falcon", "falcon-sensor"), ("SentinelOne", "sentinelctl"),
+             ("Sophos", "savd"), ("ESET", "esets_daemon"), ("ClamAV", "clamscan"),
+             ("ClamAV", "clamdscan"), ("WithSecure", "fsavd"), ("Trend Micro", "ds_agent")]
+
+
+def endpoint_info():
+    """Read-only endpoint detection: known AV/EDR binaries + ClamAV definitions date."""
+    for product, tool in EDR_TOOLS:
         if shutil.which(tool):
-            return True
-    return None  # absence of ClamAV does not prove no AV; report unknown
+            defs = ""
+            for path in ("/var/lib/clamav/main.cvd", "/var/lib/clamav/daily.cvd",
+                         "/var/lib/clamav/main.cld", "/var/lib/clamav/daily.cld"):
+                try:
+                    defs = datetime.date.fromtimestamp(os.path.getmtime(path)).isoformat()
+                    break
+                except OSError:
+                    continue
+            return {"product": product, "vendor": "", "realtime": None,
+                    "edr": product != "ClamAV", "definitionsDate": defs,
+                    "licenceUntil": "", "source": "collector"}
+    return {"product": "", "vendor": "", "realtime": None, "edr": False,
+            "definitionsDate": "", "licenceUntil": "", "source": "unknown"}
+
+
+def antivirus_status():
+    return True if endpoint_info()["product"] else None
+
+
+def patch_history():
+    """Read-only patch install dates from dpkg.log / rpm (never installs)."""
+    hist = []
+    try:
+        with open("/var/log/dpkg.log", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 4 and parts[2] in ("install", "upgrade"):
+                    hist.append({"id": parts[3], "title": "dpkg " + parts[2],
+                                 "date": parts[0]})
+    except OSError:
+        pass
+    if not hist and shutil.which("rpm"):
+        code, out = run_quiet(["rpm", "-qa", "--last"], timeout=30)
+        if code == 0:
+            for line in out.splitlines()[:20]:
+                bits = line.rsplit(None, 5)
+                if len(bits) >= 2:
+                    hist.append({"id": bits[0], "title": "rpm package", "date": ""})
+    hist = [h for h in hist if h["date"]]
+    hist.sort(key=lambda h: h["date"], reverse=True)
+    return hist[:20]
+
+
+def health_info():
+    """Read-only disk/memory/uptime hints."""
+    disk = mem = uptime = None
+    try:
+        st = os.statvfs("/")
+        disk = round(st.f_bavail / st.f_blocks * 100) if st.f_blocks else None
+    except OSError:
+        pass
+    try:
+        info = {}
+        with open("/proc/meminfo", encoding="utf-8") as f:
+            for line in f:
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    info[k] = int(v.split()[0])
+        if info.get("MemTotal"):
+            mem = round((1 - info.get("MemAvailable", 0) / info["MemTotal"]) * 100)
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        with open("/proc/uptime", encoding="utf-8") as f:
+            uptime = int(float(f.read().split()[0]) // 86400)
+    except (OSError, ValueError, IndexError):
+        pass
+    return disk, mem, uptime
 
 
 def encryption_status():
@@ -127,13 +201,40 @@ def updates_status():
     return None  # unknown on other distros without a safe read-only check
 
 
+# --- WiFi (read-only): nmcli -t -f SSID,BSSID,SECURITY,CHAN,SIGNAL device wifi list
+# Parse into wifi.aps[] for import; never collect WiFi passwords.
+def collect_wifi_nmcli():
+    import shutil, subprocess
+    if not shutil.which("nmcli"):
+        return []
+    try:
+        out = subprocess.run(["nmcli", "-t", "-f", "SSID,BSSID,SECURITY,CHAN,SIGNAL",
+                              "device", "wifi", "list"], capture_output=True, text=True, timeout=15).stdout
+    except Exception:
+        return []
+    aps = []
+    for line in out.splitlines():
+        parts = line.replace("\\:", "\0").split(":")
+        if len(parts) < 5:
+            continue
+        ssid, bssid, sec, chan, sig = [p.replace("\0", ":") for p in parts[:5]]
+        enc = "open" if sec in ("", "--") else ("wpa3" if "SAE" in sec else ("wep" if "WEP" in sec else "wpa2"))
+        aps.append({"ssid": ssid, "bssid": bssid, "encryption": enc,
+                    "channel": int(chan) if chan.isdigit() else None, "known": None})
+    return aps
+
 def main():
     out_file = sys.argv[1] if len(sys.argv) > 1 else "shieldposture-linux.json"
+    network_label = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("SHIELDPOSTURE_NETWORK", "")
     osr = read_os_release()
     host = socket.gethostname()
     today = datetime.date.today().isoformat()
     result = {
-        "collector": "ShieldPostureHK collect_linux.py v1.0.0 (read-only)",
+        "collector": "ShieldPostureHK collect_linux.py v1.6.1 (read-only)",
+        "collectorNetwork": network_label,
+        "networkId": network_label if network_label.startswith("net-") else "",
+        "networkName": "" if network_label.startswith("net-") else network_label,
+        "wifi": {"aps": collect_wifi_nmcli()},
         "collectedAt": today,
         "asset": {
             "id": "linux-" + host.lower(),
@@ -142,8 +243,18 @@ def main():
             "os": osr.get("NAME", platform.system()),
             "version": osr.get("VERSION_ID", platform.release()),
             "host": host,
+            "vendor": osr.get("NAME", ""),
+            "model": platform.machine(),
+            "collectorNetwork": network_label,
+            "networkId": network_label if network_label.startswith("net-") else "",
+            "networkName": "" if network_label.startswith("net-") else network_label,
             "lastSeen": today,
             "softwareCount": package_info(),
+            "endpoint": endpoint_info(),
+            "patchHistory": patch_history(),
+            "lastPatchDate": (patch_history() or [{}])[0].get("date", ""),
+            "diskFreePct": health_info()[0], "memoryPct": health_info()[1],
+            "cpuPct": None, "batteryHealthPct": None, "uptimeDays": health_info()[2],
             "checks": {
                 "updates": updates_status(),
                 "firewall": firewall_status(),
@@ -174,24 +285,4 @@ if __name__ == "__main__":
 # NEVER put passwords in this script, command-line arguments, or the output JSON.
 # Use a dedicated read-only account with MFA; disable/rotate it after scanning.
 
-# --- WiFi (read-only): nmcli -t -f SSID,BSSID,SECURITY,CHAN,SIGNAL device wifi list
-# Parse into wifi.aps[] for import; never collect WiFi passwords.
-def collect_wifi_nmcli():
-    import shutil, subprocess
-    if not shutil.which("nmcli"):
-        return []
-    try:
-        out = subprocess.run(["nmcli", "-t", "-f", "SSID,BSSID,SECURITY,CHAN,SIGNAL",
-                              "device", "wifi", "list"], capture_output=True, text=True, timeout=15).stdout
-    except Exception:
-        return []
-    aps = []
-    for line in out.splitlines():
-        parts = line.replace("\\:", "\0").split(":")
-        if len(parts) < 5:
-            continue
-        ssid, bssid, sec, chan, sig = [p.replace("\0", ":") for p in parts[:5]]
-        enc = "open" if sec in ("", "--") else ("wpa3" if "SAE" in sec else ("wep" if "WEP" in sec else "wpa2"))
-        aps.append({"ssid": ssid, "bssid": bssid, "encryption": enc,
-                    "channel": int(chan) if chan.isdigit() else None, "known": None})
-    return aps
+# WiFi helper is defined above main(). Never collect WiFi passwords.

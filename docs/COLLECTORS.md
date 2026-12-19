@@ -10,3 +10,12 @@
 
 取唔到/唔可靠嘅項目（備份、MFA、部分防毒狀態）標 `null`，喺 WebApp 手動補。JSON 入面有主機名同開放埠，屬敏感資料，匯入前先檢視，唔好隨便分享。
 Linux 收集器已喺 Ubuntu 24.04 實測；Windows/macOS 真機未驗（見 README 未驗事項）。
+
+## 網絡標籤（v1.6.0 多網絡）
+收集器可加網絡標籤講明屬邊個機構網絡：Linux `python3 collectors/collect_linux.py out.json net-lan-staff`；Windows `-NetworkLabel net-lan-staff`；macOS `sh collectors/collect_macos.sh out.json net-wifi-staff`。WiFi 只讀 SSID/BSSID/加密/頻道/訊號，唔收集 WiFi 密碼。
+
+## Endpoint / Patch 日期 / 健康（v1.6.1）
+- Windows：Security Center 防毒產品、Defender 即時保護+病毒碼日期、Get-HotFix KB 歷史日期、磁碟/記憶體/CPU/開機日數。授權到期要喺程式申報。
+- Linux：ClamAV/EDR 工具偵測+病毒碼檔日期、dpkg.log patch 日期、磁碟/記憶體/開機日數。
+- macOS：XProtect/第三方 AV app、softwareupdate 歷史、磁碟/電池健康/開機日數。
+全部唯讀，唔自動安裝 patch，唔收集密碼。

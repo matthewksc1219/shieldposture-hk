@@ -29,3 +29,6 @@
 
 ## English summary
 Intel is downloaded into the institution and matched locally; asset lists never leave. The central intranet server fetches KEV (CC0), FIRST EPSS daily CSV and HKCERT RSS on schedule and distributes them on the LAN, keeping old data per source on failure. NVD/OSV/GHSA/MSRC/Ubuntu/Red Hat licences were verified for parser + offline import; Debian direct licensing was not individually verified and is labelled not directly connected. Scanner reports (Nessus/Greenbone/Wazuh) can be imported read-only and deduped. Rate settings are clamped to official source limits.
+
+## 廠商公告渠道（v1.6.0）
+17 個廠商/來源官方 RSS/API/CSAF/訂閱渠道逐個核實（2026-12-19）並標授權同接入狀態：有官方 feed 嘅做解析器+中央機/手動匯入；只有電郵/公告頁嘅俾訂閱教學+手動匯入；未核實（VMware/Broadcom、TP-Link、Debian）標示未直接接入，唔扮自動。只下載公告本機比對型號版本，資產唔上傳。清單見程式「廠商公告中心」同 docs/MULTI_NETWORK_VENDOR.md。

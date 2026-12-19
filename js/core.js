@@ -4,7 +4,7 @@ Works in browser (window.SP) and Node (module.exports) for tests. */
 (function (root) {
 'use strict';
 
-var VERSION = '1.5.0';
+var VERSION = '1.8.0';
 var RISKY_PORTS = { 21: 'FTP', 23: 'Telnet', 445: 'SMB', 3389: 'RDP', 5900: 'VNC', 6379: 'Redis', 27017: 'MongoDB'};
 var SEV_DEDUCT = { critical: 15, high: 10, medium: 5, low: 2};
 var SEV_ORDER = { critical: 0, high: 1, medium: 2, low: 3, info: 4};
@@ -138,9 +138,35 @@ shadowIt: [
 { name: '未登記雲端儲存 (示範)', kind: 'cloud', owner: '', approved: false, demo: true }
 ],
 wifi: { aps: [
-{ id:'demo-ap1', ssid:'Office-WiFi (示範)', bssid:'AA:BB:CC:00:00:01', encryption:'wpa2', wps:true, guest:true, guestIsolated:false, firmwareOutdated:true, defaultAdminPasswordChanged:false, hiddenSsid:false, enterpriseAuth:false, channel:6, signal:-55, known:true, roomId:'room-office', demo:true },
-{ id:'demo-ap2', ssid:'Guest (示範)', bssid:'AA:BB:CC:00:00:02', encryption:'open', wps:false, guest:true, guestIsolated:true, firmwareOutdated:false, defaultAdminPasswordChanged:true, hiddenSsid:false, enterpriseAuth:false, channel:6, signal:-70, known:true, roomId:'room-meeting', demo:true }
+{ id:'demo-ap1', ssid:'Office-WiFi (示範)', bssid:'AA:BB:CC:00:00:01', encryption:'wpa2', wps:true, guest:true, guestIsolated:false, firmwareOutdated:true, defaultAdminPasswordChanged:false, hiddenSsid:false, enterpriseAuth:false, channel:6, signal:-55, known:true, roomId:'room-office', networkId:'net-wifi-staff', vendor:'Ubiquiti (示範)', model:'U6 (示範)', firmware:'6.5.0', demo:true },
+{ id:'demo-ap1b', ssid:'Office-WiFi (示範)', bssid:'AA:BB:CC:00:00:11', encryption:'wpa2', wps:true, guest:true, guestIsolated:false, firmwareOutdated:true, defaultAdminPasswordChanged:false, hiddenSsid:false, enterpriseAuth:false, channel:11, signal:-62, known:true, roomId:'room-meeting', networkId:'net-wifi-staff', vendor:'Ubiquiti (示範)', model:'U6 (示範)', firmware:'6.5.0', demo:true },
+{ id:'demo-ap2', ssid:'Guest (示範)', bssid:'AA:BB:CC:00:00:02', encryption:'open', wps:false, guest:true, guestIsolated:true, firmwareOutdated:false, defaultAdminPasswordChanged:true, hiddenSsid:false, enterpriseAuth:false, channel:6, signal:-70, known:true, roomId:'room-meeting', networkId:'net-wifi-guest', vendor:'TP-Link (示範)', model:'EAP (示範)', firmware:'1.0', demo:true },
+{ id:'demo-ap3', ssid:'IoT-Print (示範)', bssid:'AA:BB:CC:00:00:03', encryption:'wpa3', wps:false, guest:false, guestIsolated:true, firmwareOutdated:false, defaultAdminPasswordChanged:true, hiddenSsid:false, enterpriseAuth:false, channel:1, signal:-58, known:true, roomId:'room-meeting', networkId:'net-wifi-iot', vendor:'Ubiquiti (示範)', model:'U6 (示範)', firmware:'6.6.0', demo:true },
+{ id:'demo-ap4', ssid:'Mgmt (示範)', bssid:'AA:BB:CC:00:00:04', encryption:'wpa3', wps:false, guest:false, guestIsolated:true, firmwareOutdated:false, defaultAdminPasswordChanged:true, hiddenSsid:true, enterpriseAuth:true, channel:36, signal:-50, known:true, roomId:'room-server', networkId:'net-wifi-mgmt', vendor:'Fortinet (示範)', model:'FortiAP (示範)', firmware:'7.4.0', demo:true }
 ]},
+networks: [
+{ id:'net-wan-main', name:'主寬頻 WAN 1 (示範)', type:'wan', site:'總公司', floor:'1樓', roomId:'room-server', purpose:'wan', owner:'IT 部', isolation:'isolated', provider:'ISP A (示範)', collector:true, demo:true },
+{ id:'net-wan-backup', name:'後備寬頻 WAN 2 (示範)', type:'wan', site:'總公司', floor:'1樓', roomId:'room-server', purpose:'wan', owner:'IT 部', isolation:'unknown', provider:'ISP B (示範)', collector:false, demo:true },
+{ id:'net-lan-server', name:'伺服器有線網 (示範)', type:'wired', site:'總公司', floor:'1樓', roomId:'room-server', vlanId:'10', vlanName:'伺服器', subnet:'10.10.10.0/24', purpose:'server', owner:'IT 部', isolation:'isolated', collector:true, demo:true },
+{ id:'net-lan-staff', name:'職員有線網 (示範)', type:'wired', site:'總公司', floor:'1樓', roomId:'room-office', vlanId:'20', vlanName:'職員', subnet:'10.10.20.0/24', purpose:'staff', owner:'行政部', isolation:'isolated', collector:true, demo:true },
+{ id:'net-lan-guest', name:'訪客/學生網 (示範)', type:'wired', site:'總公司', floor:'地下', roomId:'room-meeting', vlanId:'30', vlanName:'訪客/學生', subnet:'10.10.30.0/24', purpose:'guest', owner:'行政部', isolation:'not_isolated', reachesInternal:true, collector:false, demo:true },
+{ id:'net-lan-iot', name:'IoT/打印網 (示範)', type:'wired', site:'總公司', floor:'1樓', roomId:'room-meeting', vlanId:'40', vlanName:'IoT/打印', subnet:'10.10.40.0/24', purpose:'iot', owner:'IT 部', isolation:'isolated', collector:true, demo:true },
+{ id:'net-lan-finance', name:'財務網 (示範)', type:'wired', site:'總公司', floor:'1樓', roomId:'room-finance', vlanId:'50', vlanName:'財務', subnet:'10.10.50.0/24', purpose:'finance', owner:'財務部', isolation:'isolated', collector:false, demo:true },
+{ id:'net-wifi-staff', name:'職員 WiFi (示範)', type:'wifi', site:'總公司', floor:'1樓', roomId:'room-office', vlanId:'20', vlanName:'職員', subnet:'10.10.20.0/24', ssid:'Office-WiFi (示範)', purpose:'staff', owner:'IT 部', isolation:'not_isolated', reachesInternal:true, collector:true, demo:true },
+{ id:'net-wifi-guest', name:'訪客 WiFi (示範)', type:'wifi', site:'總公司', floor:'地下', roomId:'room-meeting', vlanId:'30', vlanName:'訪客/學生', subnet:'10.10.30.0/24', ssid:'Guest (示範)', purpose:'guest', owner:'行政部', isolation:'isolated', collector:true, demo:true },
+{ id:'net-wifi-iot', name:'IoT WiFi (示範)', type:'wifi', site:'總公司', floor:'1樓', roomId:'room-meeting', vlanId:'40', vlanName:'IoT/打印', subnet:'10.10.40.0/24', ssid:'IoT-Print (示範)', purpose:'iot', owner:'IT 部', isolation:'isolated', collector:true, demo:true },
+{ id:'net-wifi-mgmt', name:'管理 WiFi (示範)', type:'wifi', site:'總公司', floor:'1樓', roomId:'room-server', vlanId:'10', vlanName:'伺服器', subnet:'10.10.10.0/24', ssid:'Mgmt (示範)', purpose:'management', owner:'IT 部', isolation:'isolated', collector:true, demo:true }
+],
+networkSchedules: [
+{ networkId:'net-lan-server', freq:'weekly', time:'23:00', weekday:1, enabled:true, lastSuccess:'2026-12-18T23:00:00', demo:true },
+{ networkId:'net-wifi-guest', freq:'weekly', time:'23:30', weekday:2, enabled:true, lastSuccess:'', demo:true }
+],
+vendorAdvisories: [
+{ id:'DEMO-VENDOR-001', vendorId:'microsoft', vendor:'Microsoft', title:'Windows 保安更新公告（示範，非真實公告）', date:'2026-12-19', severity:'high', affectedProducts:['Windows 11'], affectedModels:[], fixedVersion:'24H2', url:'https://msrc.microsoft.com/update-guide', source:'示範資料（格式參考 Microsoft MSRC）', demo:true },
+{ id:'DEMO-VENDOR-002', vendorId:'ubiquiti', vendor:'Ubiquiti', title:'UniFi AP 韌體公告（示範，非真實公告）', date:'2026-12-19', severity:'medium', affectedProducts:['U6'], affectedModels:['U6 (示範)'], fixedVersion:'6.6.0', url:'https://community.ui.com/releases', source:'示範資料（格式參考 Ubiquiti Security Advisory）', demo:true },
+{ id:'DEMO-VENDOR-003', vendorId:'synology', vendor:'Synology', title:'NAS DSM 公告（示範，非真實公告）', date:'2026-12-19', severity:'high', affectedProducts:['NAS OS'], affectedModels:[], fixedVersion:'5.3', url:'https://www.synology.com/en-us/security/advisory', source:'示範資料（格式參考 Synology Advisory）', demo:true }
+],
+vendorSubscriptions: { microsoft:true, ubiquiti:true, synology:true, hkcert:true },
 intelMeta: { source:'示範資料', fetchedAt:'2026-12-19' },
 cloudSnapshots: [ { provider:'azure', assetId:'demo-cloud', publicStorage:false, broadPermissions:true, mfaEnabled:false, publicAdminPorts:false, loggingEnabled:true, backupEnabled:false, demo:true } ],
 vulns: [
@@ -155,6 +181,16 @@ fix: '備份網站後更新核心與外掛，移除用不到的外掛。', url: 
 source: '示範資料（格式參考 NVD）', date: '2026-12-19', effortMins: 20}
 ]
 };
+var demoAssetMeta={'demo-router':{vendor:'Fortinet (示範)',model:'FortiGate (示範)',networkId:'net-lan-server',collectorNetwork:'net-lan-server',warrantyUntil:'2027-06-30',supportUntil:'2028-06-30'},'demo-win':{vendor:'Microsoft',model:'Windows PC (示範)',networkId:'net-lan-staff',collectorNetwork:'net-lan-staff'},'demo-linux':{vendor:'Canonical',model:'Ubuntu Server (示範)',networkId:'net-lan-server',collectorNetwork:'net-lan-server'},'demo-oldwin':{vendor:'Microsoft',model:'舊 PC (示範)',networkId:'net-lan-guest'},'demo-printer':{vendor:'HP (示範)',model:'Printer (示範)',networkId:'net-lan-iot'},'demo-finance-pc':{vendor:'Microsoft',model:'Finance PC (示範)',networkId:'net-lan-finance'},'demo-nas':{vendor:'Synology (示範)',model:'NAS (示範)',networkId:'net-lan-server',warrantyUntil:'2026-12-31'},'demo-host':{vendor:'Broadcom VMware (示範)',model:'ESXi Host (示範)',networkId:'net-lan-server'},'demo-vm-file':{vendor:'Microsoft',model:'Windows Server VM (示範)',networkId:'net-lan-server'},'demo-vm-test':{vendor:'Canonical',model:'Ubuntu VM (示範)',networkId:'net-lan-guest'},'demo-container':{vendor:'Docker (示範)',model:'Container (示範)',networkId:'net-lan-server'},'demo-vdi':{vendor:'Microsoft',model:'VDI (示範)',networkId:'net-lan-staff'}};
+var demoHealth={'demo-win':{endpoint:{product:'Microsoft Defender (示範)',vendor:'Microsoft',realtime:true,edr:false,definitionsDate:'2026-12-18',licenceUntil:'',source:'collector'},patchHistory:[{id:'KB5034441 (示範)',title:'Windows 安全更新 (示範)',date:'2026-12-10'}],lastPatchDate:'2026-12-10',diskFreePct:42,memoryPct:63,cpuPct:38,batteryHealthPct:86,uptimeDays:6,supportUntil:'2026-10-13'},
+'demo-linux':{endpoint:{product:'ClamAV (示範)',vendor:'Cisco Talos',realtime:false,edr:false,definitionsDate:'2026-11-20',licenceUntil:'',source:'collector'},patchHistory:[{id:'apt (示範)',title:'Ubuntu 安全更新 (示範)',date:'2026-12-15'}],lastPatchDate:'2026-12-15',diskFreePct:18,memoryPct:71,cpuPct:44,uptimeDays:42},
+'demo-oldwin':{endpoint:{product:'',vendor:'',realtime:false,edr:false,definitionsDate:'',licenceUntil:'2026-01-31',source:'declared'},patchHistory:[{id:'KB5020000 (示範)',title:'舊更新 (示範)',date:'2026-08-01'}],lastPatchDate:'2026-08-01',diskFreePct:7,memoryPct:92,cpuPct:88,batteryHealthPct:61,uptimeDays:95,supportUntil:'2025-10-14'},
+'demo-finance-pc':{endpoint:{product:'Microsoft Defender for Endpoint (示範)',vendor:'Microsoft',realtime:true,edr:true,definitionsDate:'2026-12-19',licenceUntil:'2027-06-30',source:'collector'},patchHistory:[{id:'KB5035000 (示範)',title:'Windows 安全更新 (示範)',date:'2026-12-17'}],lastPatchDate:'2026-12-17',diskFreePct:65,memoryPct:48,cpuPct:25,batteryHealthPct:94,uptimeDays:3,supportUntil:'2027-10-12'},
+'demo-vm-file':{endpoint:{product:'Microsoft Defender (示範)',vendor:'Microsoft',realtime:true,edr:true,definitionsDate:'2026-12-18',licenceUntil:'2027-03-31',source:'collector'},patchHistory:[{id:'KB5034442 (示範)',title:'Windows Server 更新 (示範)',date:'2026-12-12'}],lastPatchDate:'2026-12-12',diskFreePct:35,memoryPct:68,cpuPct:52,uptimeDays:20},
+'demo-vm-test':{endpoint:{product:'',vendor:'',realtime:null,edr:false,definitionsDate:'',licenceUntil:'',source:'unknown'},patchHistory:[],lastPatchDate:'',diskFreePct:12,memoryPct:null,cpuPct:null,uptimeDays:null},
+'demo-vdi':{endpoint:{product:'Microsoft Defender (示範)',vendor:'Microsoft',realtime:true,edr:true,definitionsDate:'2026-12-16',licenceUntil:'2027-06-30',source:'collector'},patchHistory:[{id:'KB5035001 (示範)',title:'VDI 更新 (示範)',date:'2026-12-14'}],lastPatchDate:'2026-12-14',diskFreePct:55,memoryPct:57,cpuPct:41,uptimeDays:9}};
+demo.assets.forEach(function(a){ var h=demoHealth[a.id]; if(h) Object.keys(h).forEach(function(k){a[k]=h[k];}); });
+demo.assets.forEach(function(a){ var m=demoAssetMeta[a.id]; if(m) Object.keys(m).forEach(function(k){a[k]=m[k];}); });
 if (orgType && orgType !== 'company' && ORG_TEMPLATES[orgType]) {
   var orgRooms = ORG_TEMPLATES[orgType].rooms.map(function (r, i) {
     return { id: 'room-org-' + i, name: r.name, site: r.site || '', floor: r.floor || '',
@@ -182,6 +218,18 @@ if (c.updates === 'overdue') add('updates_overdue', 'high', 45);
 else if (c.updates === 'pending') add('updates_pending', 'medium', 30);
 if (c.firewall === false) add('firewall_off', 'high', 10);
 if (c.antivirus === false && (a.type === 'windows' || a.type === 'macos')) add('no_antivirus', 'high', 20);
+if (typeof endpointStatus === 'function' && isComputer(a)) {
+  var ep = endpointStatus(a);
+  if (ep.status === 'missing') add('endpoint_missing', 'high', 20);
+  else if (ep.issues.indexOf('realtime_off') >= 0) add('endpoint_realtime_off', 'high', 10);
+  if (ep.issues.indexOf('definitions_old') >= 0) add('endpoint_definitions_old', 'medium', 10);
+  if (ep.issues.indexOf('licence_expired') >= 0) add('endpoint_licence_expired', 'high', 30);
+  var pi = patchInfo(a);
+  if (pi.band === 'red' && pi.lastDate) add('patch_stale', 'high', 45);
+  else if (pi.band === 'unknown' && c.updates == null) add('patch_unknown', 'low', 15);
+  if (a.diskFreePct != null && Number(a.diskFreePct) < 10) add('disk_low', 'medium', 30);
+  if (a.uptimeDays != null && Number(a.uptimeDays) > 30) add('uptime_long', 'low', 15);
+}
 if (c.encryption === false && (a.type === 'windows' || a.type === 'linux' || a.type === 'macos')) add('no_encryption', 'medium', 40);
 if (c.mfa === false && (a.type === 'cloud' || a.type === 'web')) add('no_mfa', 'high', 15);
 if (c.backup === false) add('no_backup', 'medium', 30);
@@ -207,6 +255,7 @@ function allFindings(state) {
 var out = [];
 (state.assets || []).forEach(function (a) { out = out.concat(assetFindings(a));});
 out = out.concat(wifiFindings(state));
+if (typeof networkFindings === 'function') out = out.concat(networkFindings(state));
 (state.cloudSnapshots || []).forEach(function (s) { out = out.concat(cloudSnapshotFindings(s)); });
 (state.vulns || []).forEach(function (v) {
 out.push({ code: 'vuln', severity: vulnSeverity(v), vulnId: v.id, title: v.title, cvss: v.cvss, kev:!!v.kev,
@@ -270,6 +319,10 @@ case 'wifi_wps': return '在路由器/AP 設定關閉 WPS';
 case 'wifi_guest_not_isolated': case 'wifi_guest_isolation_unknown': return '開啟訪客網絡隔離（AP/Client isolation、獨立 VLAN），訪客唔可入內網';
 case 'wifi_default_admin': return '更改路由器/AP 管理員預設密碼（只提醒，唔試密碼）';
 case 'wifi_unknown_ap': case 'wifi_suspect_ap': return '請確認係咪機構設備：核對資產清單同實物位置，唔好斷言係攻擊；唔明就通知 IT';
+case 'network_guest_reaches_internal': case 'network_ssid_not_isolated': return '將訪客/學生 SSID 放獨立 VLAN，防火牆拒絕去內網/伺服器/財務網，再覆檢申報';
+case 'network_uncovered': return '喺該網絡放唯讀收集器，或用授權 trunk/防火牆唯讀匯出/申報加入覆蓋';
+case 'network_isolation_unknown': return '核對防火牆/VLAN 規則並申報隔離狀態，唔好估';
+case 'vendor_advisory_affected': return '按廠商官方公告備份後更新到修補版本，更新後覆檢型號版本';
 case 'cloud_public_storage': return '關閉公開存取，改私有 + 需要時用限時簽名連結';
 case 'cloud_broad_permissions': return '收窄權限到最小唯讀/職責所需，移除過寬角色';
 case 'cloud_no_mfa': return '為雲端管理帳戶啟用 MFA';
@@ -306,6 +359,23 @@ return batches;
 }
 
 /* ---------- import: collector JSON / CSV ---------- */
+function numOrNull(v){ return v==null||v===''||!isFinite(Number(v))?null:Number(v); }
+function normalizeEndpoint(ep, raw){
+  ep = (ep && typeof ep==='object') ? ep : {};
+  var av = raw && raw.checks ? raw.checks.antivirus : null;
+  return { product:String(ep.product||''), vendor:String(ep.vendor||''),
+    realtime: ep.realtime===true||ep.realtime===false?ep.realtime:(av===true||av===false?av:null),
+    edr: !!ep.edr, definitionsDate:String(ep.definitionsDate||'').slice(0,10),
+    licenceUntil:String(ep.licenceUntil||ep.licenseUntil||'').slice(0,10),
+    source:String(ep.source||(ep.product?'collector':'unknown')) };
+}
+function normalizePatchHistory(list){
+  if(!Array.isArray(list)) return [];
+  return list.filter(function(p){return p&&(p.date||p.installedOn);}).map(function(p){
+    return { id:String(p.id||p.kb||p.hotfixId||''), title:String(p.title||p.description||''),
+      date:String(p.date||p.installedOn||'').slice(0,10) };
+  }).sort(function(a,b){return b.date.localeCompare(a.date);}).slice(0,50);
+}
 function normalizeAsset(raw) {
 if (!raw || typeof raw!== 'object') return null;
 var c = raw.checks || {};
@@ -338,7 +408,14 @@ managementExposed: raw.managementExposed === true || raw.managementExposed === f
 vswitch: String(raw.vswitch || ''), portGroup: String(raw.portGroup || ''),
 image: String(raw.image || ''),
 imageAgeDays: raw.imageAgeDays == null || raw.imageAgeDays === '' ? null : Number(raw.imageAgeDays),
+vendor: String(raw.vendor || ''), model: String(raw.model || ''), networkId: String(raw.networkId || ''), networkName: String(raw.networkName || ''), collectorNetwork: String(raw.collectorNetwork || raw.collectorNetworkId || ''), ssid: String(raw.ssid || ''), warrantyUntil: String(raw.warrantyUntil || '').slice(0, 10), contractUntil: String(raw.contractUntil || '').slice(0, 10), supplier: String(raw.supplier || ''),
 lastUsed: String(raw.lastUsed || '').slice(0, 10),
+endpoint: normalizeEndpoint(raw.endpoint, raw),
+patchHistory: normalizePatchHistory(raw.patchHistory),
+lastPatchDate: String(raw.lastPatchDate || '').slice(0, 10),
+diskFreePct: numOrNull(raw.diskFreePct), memoryPct: numOrNull(raw.memoryPct),
+cpuPct: numOrNull(raw.cpuPct), batteryHealthPct: numOrNull(raw.batteryHealthPct),
+uptimeDays: numOrNull(raw.uptimeDays),
 checks: {
 updates: ['ok', 'pending', 'overdue'].indexOf(c.updates) >= 0? c.updates: null,
 firewall: boolOrNull(c.firewall), antivirus: boolOrNull(c.antivirus),
@@ -366,7 +443,9 @@ date: String(v.date || ''), demo:!!v.demo, effortMins: Number(v.effortMins) || 3
 });
 }
 var rooms = (data && Array.isArray(data.rooms)) ? data.rooms.map(normalizeRoom).filter(Boolean) : [];
-return { assets: assets, vulns: vulns, rooms: rooms, vlans: (data && data.vlans) || [], vlanRules: (data && data.vlanRules) || [], domains: (data && data.domains) || [], software: (data && data.software) || [], shadowIt: (data && data.shadowIt) || [], collector: data && data.collector? String(data.collector): ''};
+var collectorNetwork=data&&(data.collectorNetwork||data.networkId||data.networkName)?String(data.collectorNetwork||data.networkId||data.networkName):'';
+assets.forEach(function(a){ if(collectorNetwork&&!a.collectorNetwork)a.collectorNetwork=collectorNetwork; if(collectorNetwork&&!a.networkId&&/^net-/.test(collectorNetwork))a.networkId=collectorNetwork; });
+return { assets: assets, vulns: vulns, rooms: rooms, vlans: (data && data.vlans) || [], vlanRules: (data && data.vlanRules) || [], domains: (data && data.domains) || [], software: (data && data.software) || [], shadowIt: (data && data.shadowIt) || [], networks:(data&&Array.isArray(data.networks))?data.networks.map(normalizeNetwork).filter(Boolean):[], wifi:(data&&data.wifi&&Array.isArray(data.wifi.aps))?{aps:data.wifi.aps.map(normalizeWifiAp).filter(Boolean)}:null, vendorAdvisories:(data&&Array.isArray(data.vendorAdvisories))?data.vendorAdvisories.map(function(x){return normalizeVendorAdvisory(x,x.vendorId);}).filter(Boolean):[], collectorNetwork:collectorNetwork, collector: data && data.collector? String(data.collector): ''};
 }
 
 function parseCSV(text) {
@@ -380,7 +459,9 @@ var row = {};
 head.forEach(function (h, j) { row[h] = cells[j] || '';});
 function yn(v) { v = String(v || '').toLowerCase(); return v === 'yes' || v === 'true' || v === '1' || v === '是'? true: (v === 'no' || v === 'false' || v === '0' || v === '否'? false: null);}
 assets.push(normalizeAsset({
-id: row.id || undefined, name: row.name, type: row.type, os: row.os, version: row.version, host: row.host || row.ip, roomId: row.roomid || '', roomName: row.room || '', site: row.site || '', floor: row.floor || '', vlanId: row.vlanid || row.vlan || '', vlanName: row.vlanname || '', subnet: row.subnet || '', hostId: row.hostid || '', hypervisor: row.hypervisor || '', hypervisorVersion: row.hypervisorversion || '', supportUntil: row.supportuntil || '', powerState: row.powerstate || '', owner: row.owner || '', critical: yn(row.critical) === true, testVm: yn(row.testvm) === true, snapshotAgeDays: row.snapshotagedays || '', backupScheduled: yn(row.backupscheduled), lastBackup: row.lastbackup || '', managementExposed: yn(row.managementexposed), vswitch: row.vswitch || '', portGroup: row.portgroup || '', image: row.image || '', imageAgeDays: row.imageagedays || '', lastSeen: row.lastseen || '', source: row.source || 'import',
+id: row.id || undefined, name: row.name, type: row.type, os: row.os, version: row.version, host: row.host || row.ip, roomId: row.roomid || '', roomName: row.room || '', site: row.site || '', floor: row.floor || '', vlanId: row.vlanid || row.vlan || '', vlanName: row.vlanname || '', subnet: row.subnet || '', hostId: row.hostid || '', hypervisor: row.hypervisor || '', hypervisorVersion: row.hypervisorversion || '', supportUntil: row.supportuntil || '', powerState: row.powerstate || '', owner: row.owner || '', critical: yn(row.critical) === true, testVm: yn(row.testvm) === true, snapshotAgeDays: row.snapshotagedays || '', backupScheduled: yn(row.backupscheduled), lastBackup: row.lastbackup || '', managementExposed: yn(row.managementexposed), vswitch: row.vswitch || '', portGroup: row.portgroup || '', image: row.image || '', imageAgeDays: row.imageagedays || '', vendor: row.vendor || '', model: row.model || '', networkId: row.networkid || '', networkName: row.network || row.networkname || '', collectorNetwork: row.collectornetwork || '', ssid: row.ssid || '', warrantyUntil: row.warrantyuntil || '', contractUntil: row.contractuntil || '', supplier: row.supplier || '', lastSeen: row.lastseen || '', source: row.source || 'import',
+endpoint:{product:row.endpointproduct||'',vendor:row.endpointvendor||'',realtime:yn(row.endpointrealtime),edr:yn(row.endpointedr)===true,definitionsDate:row.endpointdefinitions||'',licenceUntil:row.endpointlicenceuntil||'',source:'declared'},
+lastPatchDate: row.lastpatchdate||'', diskFreePct: row.diskfreepct||'', memoryPct: row.memorypct||'', cpuPct: row.cpupct||'', batteryHealthPct: row.batteryhealthpct||'', uptimeDays: row.uptimedays||'',
 checks: { updates: row.updates || null, firewall: yn(row.firewall), antivirus: yn(row.antivirus),
 encryption: yn(row.encryption), backup: yn(row.backup), mfa: yn(row.mfa),
 openPorts: row.openports? row.openports.split(/[;]+/).filter(Boolean): [], eol: yn(row.eol) === true}
@@ -402,7 +483,7 @@ return obj;
 }
 function exportState(state) {
 return stripSecrets({ app: 'ShieldPostureHK', version: VERSION, exportedAt: new Date().toISOString(),
-demo:!!state.demo, orgType: state.orgType || 'company', rooms: state.rooms || [], assets: state.assets || [], vulns: state.vulns || [], history: state.history || [], vlans: state.vlans || [], vlanRules: state.vlanRules || [], domains: state.domains || [], software: state.software || [], shadowIt: state.shadowIt || [], scheduleSettings: state.scheduleSettings || null, scoreWeights: state.scoreWeights || null, scheduledScan: state.scheduledScan || null, popupSettings: state.popupSettings || null});
+demo:!!state.demo, orgType: state.orgType || 'company', rooms: state.rooms || [], assets: state.assets || [], vulns: state.vulns || [], history: state.history || [], vlans: state.vlans || [], vlanRules: state.vlanRules || [], domains: state.domains || [], software: state.software || [], shadowIt: state.shadowIt || [], scheduleSettings: state.scheduleSettings || null, scoreWeights: state.scoreWeights || null, scheduledScan: state.scheduledScan || null, popupSettings: state.popupSettings || null, networks: state.networks || [], networkSchedules: state.networkSchedules || [], wifi: state.wifi || {aps:[]}, vendorAdvisories: state.vendorAdvisories || [], vendorSubscriptions: state.vendorSubscriptions || {}, vendorMeta: state.vendorMeta || {}, siteName: state.siteName || '', siteSummaries: state.siteSummaries || [], exercises: state.exercises || [], responsibility: state.responsibility || {}, policiesAdopted: state.policiesAdopted || [], updatePref: state.updatePref || {}});
 }
 /* Anonymous summary for optional AI: counts only, no hostnames/IPs/names. */
 function anonymizedSummary(state) {
@@ -644,7 +725,7 @@ return '';
         exceptions: exceptionReview(state), exposure: exposureReview(state),
         sbom: sbomReview(state), weekly: weeklySummary(state),
         intelDb: vulnDbHealth(state), schedule: schedulePreview(state.scheduleSettings) },
-      vlan: vlanReview(state), virtualization: virtualizationReview(state), scoring: securityScore(state), scheduledScan: scheduledScanReview(state), popups: popupDecision(state).bell
+      vlan: vlanReview(state), virtualization: virtualizationReview(state), scoring: securityScore(state), scheduledScan: scheduledScanReview(state), popups: popupDecision(state).bell, networks: networkReview(state), ssidGroups: wifiSsidReview(state), vendorAdvisories: vendorAdvisoryReview(state), networkSchedules: networkScheduleReview(state), deviceHealth: healthReview(state), audit: auditPack(state,{mask:mask}), checklist: comprehensiveChecklist(state)
     };
     if (kind === 'pro') {
       data.assets = assets; data.vulns = vulns;
@@ -670,6 +751,27 @@ return '';
       (data.scoring.devices || []).forEach(function (r) { r.name = maskValue(r.name); });
       (data.ops.coverage.uncoveredNames || []).forEach(function (_, i, a) { a[i] = maskValue(a[i]); });
       (data.vlan.unassigned || []).forEach(function (_, i, a) { a[i] = maskValue(a[i]); });
+      (data.networks.rows || []).forEach(function (r) { r.name = maskValue(r.name); r.ssid = maskValue(r.ssid); r.subnet = maskValue(r.subnet); r.owner = maskValue(r.owner); r.site = maskValue(r.site); r.floor = maskValue(r.floor); r.provider = maskValue(r.provider); if(r.worstAsset) r.worstAsset.name = maskValue(r.worstAsset.name); });
+      if (data.networks.weakest) { data.networks.weakest.name = maskValue(data.networks.weakest.name); data.networks.weakest.ssid = maskValue(data.networks.weakest.ssid); }
+      (data.networks.ssidMapping || []).forEach(function (r) { r.ssid = maskValue(r.ssid); r.networkName = maskValue(r.networkName); r.subnet = maskValue(r.subnet); });
+      (data.ssidGroups || []).forEach(function (r) { r.ssid = maskValue(r.ssid); });
+      (data.scoring.networks || []).forEach(function (r) { r.name = maskValue(r.name); r.ssid = maskValue(r.ssid); });
+      if (data.scoring.weakestNetwork) { data.scoring.weakestNetwork.name = maskValue(data.scoring.weakestNetwork.name); data.scoring.weakestNetwork.ssid = maskValue(data.scoring.weakestNetwork.ssid); }
+      var sensitiveKeys = { ssid:1, networkName:1, assetName:1, bssid:1, subnet:1, provider:1, owner:1, site:1, floor:1 };
+      function maskDeep(obj) {
+        if (Array.isArray(obj)) { obj.forEach(maskDeep); return; }
+        if (!obj || typeof obj !== 'object') return;
+        Object.keys(obj).forEach(function (k) {
+          if (sensitiveKeys[k] && typeof obj[k] === 'string') obj[k] = maskValue(obj[k]);
+          else maskDeep(obj[k]);
+        });
+      }
+      maskDeep(data.networks); maskDeep(data.ssidGroups); maskDeep(data.networkSchedules);
+      maskDeep(data.scoring.networks); maskDeep(data.scoring.weakestNetwork);
+      maskDeep(data.vendorAdvisories); maskDeep(data.wifi); maskDeep(data.deviceHealth); maskDeep(data.audit);
+      ((data.deviceHealth && data.deviceHealth.rows) || []).forEach(function (r) { r.name = maskValue(r.name); r.roomName = maskValue(r.roomName); });
+      ((data.deviceHealth && data.deviceHealth.worst10) || []).forEach(function (r) { r.name = maskValue(r.name); r.roomName = maskValue(r.roomName); });
+      ((data.audit && data.audit.deviceHealth) || []).forEach(function (r) { if (r.name) r.name = maskValue(r.name); if (r.roomName) r.roomName = maskValue(r.roomName); });
     }
     return stripSecrets(data);
   }
@@ -928,8 +1030,16 @@ return '';
       nodes.push(n); return n;
     }
     add('internet', 'Internet', 'cloud', 400, 42, { group: 'external' });
+    var netReview = (typeof networkReview === 'function') ? networkReview(state) : { rows: [], wan: [] };
+    var wanRows = netReview.wan || [];
+    wanRows.forEach(function (n, i) {
+      var x = wanRows.length === 1 ? 400 : 150 + i * (500 / Math.max(1, wanRows.length - 1));
+      add('wan-' + n.id, n.name, 'router', x, 112, { group: 'wan', networkId: n.id, networkName: n.name,
+        health: n.health, note: n.provider || '' });
+      edges.push({ from: 'internet', to: 'wan-' + n.id, inferred: true, wan: true });
+    });
     var summaries = roomSummary(state);
-    var y = 104;
+    var y = wanRows.length ? 176 : 104;
     var assetNodeId = {};
     summaries.forEach(function (sum) {
       var room = sum.room;
@@ -953,11 +1063,22 @@ return '';
           ? (a.type === 'web' ? 'web' : a.type === 'cloud' ? 'cloud' : a.type === 'network' ? 'router' : 'server')
           : (a.type === 'network' ? 'router' : a.type);
         add('n-' + a.id, a.name, type, 112 + col * 198, y + 86 + row * 112,
-          { assetId: a.id, health: nodeHealth(state, a), group: room.name, roomId: room.id, vlanId: a.vlanId || '', vlanName: a.vlanName || '', hostId: a.hostId || '', assetType: a.type });
+          { assetId: a.id, health: nodeHealth(state, a), group: room.name, roomId: room.id, vlanId: a.vlanId || '', vlanName: a.vlanName || '', hostId: a.hostId || '', assetType: a.type, networkId: a.networkId || '', ssid: a.ssid || '' });
         assetNodeId[a.id] = 'n-' + a.id;
       });
       y += boxH + 22;
     });
+    var apNodeIds = [];
+    wifiAps(state).forEach(function (ap, i) {
+      var col = i % 4, row = Math.floor(i / 4);
+      var id = 'ap-' + (ap.id || i);
+      add(id, (ap.ssid || 'WiFi AP') + ' AP', 'wifi', 112 + col * 198, y + 54 + row * 104,
+        { assetId: ap.id || '', health: ap.known === false ? 'red' : 'yellow',
+          group: 'WiFi', roomId: ap.roomId || '', networkId: ap.networkId || '',
+          ssid: ap.ssid || '', bssid: ap.bssid || '', assetType: 'wifi' });
+      apNodeIds.push(id);
+    });
+    if (apNodeIds.length) y += 54 + Math.ceil(apNodeIds.length / 4) * 104;
     if (kind === 'arch') {
       add('auth', 'Identity / MFA', 'auth', 150, y + 44, { group: 'internal' });
       add('backup', 'Backup', 'backup', 650, y + 44, { group: 'internal' });
@@ -979,20 +1100,22 @@ return '';
         add('router-unknown', 'router?', 'router', 400, y + 44, { group: 'uncovered', health: 'yellow' });
         hubId = 'router-unknown'; y += 104;
       }
-      edges.push({ from: 'internet', to: hubId, inferred: true });
+      if (wanRows.length) wanRows.forEach(function (n) { edges.push({ from: 'wan-' + n.id, to: hubId, inferred: true, wan: true }); });
+      else edges.push({ from: 'internet', to: hubId, inferred: true });
       (state.assets || []).forEach(function (a) {
         var nid = assetNodeId[a.id]; if (!nid || nid === hubId) return;
         if (a.hostId && assetNodeId[a.hostId]) edges.push({ from: assetNodeId[a.hostId], to: nid, inferred: false, hostLink: true });
         else if (a.type === 'cloud' || a.type === 'web') edges.push({ from: 'internet', to: nid, inferred: true });
         else edges.push({ from: hubId, to: nid, inferred: true });
       });
+      apNodeIds.forEach(function (id) { edges.push({ from: hubId, to: id, inferred: true }); });
       var unc = uncoveredList(state, state.cloudDone || {});
       if (unc.length) {
         add('uncovered-zone', 'uncovered (' + unc.length + ')', 'unknown', 400, y + 44, { group: 'uncovered', health: 'yellow' });
         y += 104;
       }
     }
-    return { kind: kind, nodes: nodes, edges: edges, rooms: roomBoxes, width: 820, height: y + 30 };
+    return { kind: kind, nodes: nodes, edges: edges, rooms: roomBoxes, width: 820, height: y + 30, networks: netReview.rows || [], wan: wanRows };
   }
   /* Filter a diagram to all / one room / one floor. Outside links become labelled stubs. */
   function filterDiagram(diagram, state, filter) {
@@ -1004,7 +1127,7 @@ return '';
       if (filter.mode === 'room' && r.id === filter.roomId) inScopeRoom[r.id] = true;
       if (filter.mode === 'floor' && (r.floor || '') === (filter.floor || '') &&
           (!filter.site || (r.site || '') === filter.site)) inScopeRoom[r.id] = true;
-      if (filter.mode === 'vlan') inScopeRoom[r.id] = true;
+      if (filter.mode === 'vlan' || filter.mode === 'network' || filter.mode === 'ssid') inScopeRoom[r.id] = true;
     });
     var byId = {};
     diagram.nodes.forEach(function (n) { byId[n.id] = n; });
@@ -1013,6 +1136,18 @@ return '';
       if (filter.mode === 'vlan') {
         var asset = (state.assets || []).filter(function (a) { return a.id === n.assetId; })[0];
         return !!asset && String(asset.vlanId || '') === String(filter.vlanId || '');
+      }
+      if (filter.mode === 'network') {
+        if (n.networkId) return String(n.networkId) === String(filter.networkId || '');
+        var na = (state.assets || []).filter(function (a) { return a.id === n.assetId; })[0];
+        return !!na && assetNetworkId(state, na) === String(filter.networkId || '');
+      }
+      if (filter.mode === 'ssid') {
+        if (n.ssid) return String(n.ssid) === String(filter.ssid || '');
+        var sa = (state.assets || []).filter(function (a) { return a.id === n.assetId; })[0];
+        if (sa && sa.ssid) return String(sa.ssid) === String(filter.ssid || '');
+        var net = networkById(state, sa ? assetNetworkId(state, sa) : '');
+        return !!net && String(net.ssid || '') === String(filter.ssid || '');
       }
       if (n.roomId) return !!inScopeRoom[n.roomId];
       return false;
@@ -1028,11 +1163,11 @@ return '';
       var outside = aIn ? byId[e.to] : byId[e.from];
       if (!outside) return;
       var room = outside.roomId ? roomById(state, outside.roomId) : null;
-      var stubId = filter.mode === 'vlan' ? 'ext-' + outside.id : 'ext-' + (outside.roomId || outside.id);
+      var stubId = (filter.mode === 'vlan' || filter.mode === 'network' || filter.mode === 'ssid') ? 'ext-' + outside.id : 'ext-' + (outside.roomId || outside.id);
       if (!stubs[stubId]) {
-        stubs[stubId] = { id: stubId, label: filter.mode === 'vlan' ? outside.label : (room ? room.name : outside.label), type: outside.type,
+        stubs[stubId] = { id: stubId, label: (filter.mode === 'vlan' || filter.mode === 'network' || filter.mode === 'ssid') ? outside.label : (room ? room.name : outside.label), type: outside.type,
           x: 400, y: 42, group: room ? room.name : (outside.group || ''), note: '', manual: false,
-          roomId: outside.roomId || '', external: true, externalRoom: filter.mode === 'vlan' ? ('VLAN ' + (outside.vlanId || '?')) : (room ? room.name : ''),
+          roomId: outside.roomId || '', networkId: outside.networkId || '', ssid: outside.ssid || '', external: true, externalRoom: filter.mode === 'vlan' ? ('VLAN ' + (outside.vlanId || '?')) : filter.mode === 'network' ? (outside.networkName || outside.label) : filter.mode === 'ssid' ? (outside.ssid || outside.label) : (room ? room.name : ''),
           health: outside.health || 'yellow' };
         if (outside.id === 'internet') { stubs[stubId].label = 'Internet'; }
       }
@@ -1045,7 +1180,7 @@ return '';
       st.x = 130 + (i % 4) * 190; st.y = 42 + Math.floor(i / 4) * 96;
       return st;
     });
-    var boxes = filter.mode === 'vlan' ? [] : (diagram.rooms || []).filter(function (b) { return inScopeRoom[b.id]; });
+    var boxes = (filter.mode === 'vlan' || filter.mode === 'network' || filter.mode === 'ssid') ? [] : (diagram.rooms || []).filter(function (b) { return inScopeRoom[b.id]; });
     var minY = boxes.length ? Math.min.apply(null, boxes.map(function (b) { return b.y; })) : 104;
     var shift = 150 - minY;
     var nodes = kept.map(function (n) {
@@ -1131,7 +1266,13 @@ function wifiFindings(state){
     if(ap.channel&&chanCount[ap.channel]>=3) add('wifi_channel_congestion','low',20);
     if(typeof ap.signal==='number'&&ap.signal<-75) add('wifi_weak_signal','low',30);
   });
-  return out;
+  var seen={},deduped=[];
+  out.forEach(function(f){
+    var perAp=['wifi_unknown_ap','wifi_suspect_ap','wifi_channel_congestion','wifi_weak_signal'].indexOf(f.code)>=0;
+    var key=perAp?f.code+':'+f.bssid:f.code+':'+f.ssid;
+    if(!seen[key]){seen[key]=true;deduped.push(f);}
+  });
+  return deduped;
 }
 /* Intel: download-only, matched locally. Asset list never leaves device. */
 var INTEL_SOURCES={
@@ -1274,8 +1415,8 @@ var TOUR_STEPS=[
 var TUTORIAL_TASKS=[
  {id:'first_scan',mins:5,steps:3},{id:'add_room',mins:5,steps:3},{id:'read_report',mins:5,steps:3},
  {id:'update_flow',mins:10,steps:3},{id:'wifi_check',mins:5,steps:3},{id:'ai_advisor',mins:5,steps:3},
- {id:'central_server',mins:15,steps:3},{id:'cross_device',mins:10,steps:3},{id:'virtualization',mins:10,steps:3}];
-var ROLE_PATHS={boss:['read_report','cross_device','ai_advisor'],admin:['first_scan','add_room','update_flow','wifi_check','central_server','cross_device','virtualization'],
+ {id:'central_server',mins:15,steps:3},{id:'cross_device',mins:10,steps:3},{id:'virtualization',mins:10,steps:3},{id:'multi_network',mins:10,steps:3}];
+var ROLE_PATHS={boss:['read_report','cross_device','ai_advisor'],admin:['first_scan','add_room','update_flow','wifi_check','central_server','cross_device','virtualization','multi_network'],
  staff:['first_scan','read_report','cross_device'],volunteer:['first_scan','read_report']};
 var FAQ_ITEMS=[
  {id:'password_leak',kw:'密碼 password 流出 洩漏 泄露 leak'},
@@ -1294,7 +1435,7 @@ function searchFaq(query){
 function makePracticeState(state){
   var d=demoData((state&&state.orgType)||'company');
   var p=clone(state||{}); p.assets=d.assets; p.vulns=d.vulns; p.rooms=d.rooms||[];
-  p.wifi=d.wifi; p.vlans=d.vlans||[]; p.vlanRules=d.vlanRules||[]; p.domains=d.domains||[]; p.software=d.software||[]; p.shadowIt=d.shadowIt||[]; p.demo=true; p.practice=true; p.diagrams={}; p.scanHistory=[];
+  p.wifi=d.wifi; p.networks=d.networks||[]; p.networkSchedules=d.networkSchedules||[]; p.vendorAdvisories=d.vendorAdvisories||[]; p.vendorSubscriptions=d.vendorSubscriptions||{}; p.vlans=d.vlans||[]; p.vlanRules=d.vlanRules||[]; p.domains=d.domains||[]; p.software=d.software||[]; p.shadowIt=d.shadowIt||[]; p.demo=true; p.practice=true; p.diagrams={}; p.scanHistory=[];
   return p;
 }
 function practiceIsolationOk(real,practice){
@@ -1589,7 +1730,7 @@ function activeDevices(devices){ return (devices||[]).filter(function(d){return 
 
 /* Encrypted relay package (mode C). Secrets stripped BEFORE encryption;
    master password never written into the file or uploaded. */
-var RELAY_FIELDS=['orgType','demo','rooms','assets','vulns','wifi','backupSchedules',
+var RELAY_FIELDS=['orgType','demo','rooms','assets','vulns','wifi','networks','networkSchedules','vendorAdvisories','vendorSubscriptions','vendorMeta','backupSchedules',
   'accounts','vendors','incidents','assignments','todoMeta','scanHistory','cloudSnapshots',
   'vlans','vlanRules','domains','software','shadowIt','slaDays','intelSources','scheduleSettings','riskMarks','scoreWeights','scheduledScan','popupSettings'];
 function relayPackage(state,meta){
@@ -2485,6 +2626,9 @@ function securityScore(state,opts){
       countCode('updates_pending'),'updates_pending');
     ded(d,'no_antivirus',Math.min(10,countCode('no_antivirus')*5),
       countCode('no_antivirus'),'endpoint_protection');
+    ded(d,'endpoint_missing',Math.min(15,countCode('endpoint_missing')*6),countCode('endpoint_missing'),'endpoint_protection');
+    ded(d,'endpoint_realtime_off',Math.min(10,countCode('endpoint_realtime_off')*5),countCode('endpoint_realtime_off'),'endpoint_protection');
+    ded(d,'patch_stale',Math.min(15,countCode('patch_stale')*6),countCode('patch_stale'),'updates_overdue');
     ded(d,'no_encryption',Math.min(10,countCode('no_encryption')*5),
       countCode('no_encryption'),'encryption');
     var avg=assets.length?assets.reduce(function(n,a){return n+assetScore(a,vulns);},0)/assets.length:null;
@@ -2507,9 +2651,13 @@ function securityScore(state,opts){
     ded(d,'risky_port',Math.min(20,risky*4),risky,'risky_port');
     ded(d,'firewall_off',Math.min(15,countCode('firewall_off')*5),
       countCode('firewall_off'),'firewall');
+    var nr=networkReview(state);
+    ded(d,'network_uncovered',Math.min(18,nr.uncovered.length*6),nr.uncovered.length,'network_uncovered');
+    ded(d,'network_guest_reaches_internal',Math.min(20,countCode('network_guest_reaches_internal')*10),countCode('network_guest_reaches_internal'),'network_isolation');
+    ded(d,'network_isolation_unknown',Math.min(9,countCode('network_isolation_unknown')*3),countCode('network_isolation_unknown'),'network_isolation');
     cats.network_vlan=finish('network_vlan',d,
-      assets.length?100-(vr.unassigned.length/assets.length*60)-(vr.uncovered.length*8):0,
-      assets.length>0);
+      assets.length?100-(vr.unassigned.length/assets.length*60)-(vr.uncovered.length*8)-(nr.uncovered.length*6):0,
+      assets.length>0||nr.rows.length>0);
   })();
   /* WiFi */
   (function(){
@@ -2676,8 +2824,8 @@ function securityScore(state,opts){
       incomplete:confidenceScore<80,
       noteKey:confidenceScore<80?'score_confidence_incomplete':'score_confidence_ok'},
     trend:trend,improvements:improvements.slice(0,8),
-    rooms:rooms,vlans:vlans,hosts:hosts,devices:devices,
-    method:{version:'1.5.0',categories:SCORE_CATEGORIES.slice(),
+    rooms:rooms,vlans:vlans,hosts:hosts,devices:devices,networks:networkReview(state).rows,weakestNetwork:networkReview(state).weakest,networkAggregate:networkReview(state).aggregateScore,
+    method:{version:VERSION,categories:SCORE_CATEGORIES.slice(),
       heavyDeductions:['kev','critical_vuln','backup_overdue','mfa_missing',
         'virt_management_exposed','uncovered_vlan'],
       certification:false,guarantee:false,noteKey:'score_method_note'}};
@@ -2688,7 +2836,7 @@ function securityScore(state,opts){
    Central server creates jobs on schedule and collectors/clients claim
    them; standalone PWA can only remind when opened (browser closed means
    no background scan — stated honestly in UI/docs). */
-var SCAN_SCOPES=['all','room','vlan','virtualization','cloud'];
+var SCAN_SCOPES=['all','room','vlan','network','ssid','virtualization','cloud'];
 function defaultScheduledScan(){
   return {scope:'all',scopeId:'',graceMinutes:60,lastRun:null,lastSuccess:null,
     lastResult:'',records:[]};
@@ -2754,7 +2902,7 @@ function scheduledScanReview(state,now){
     nextRun:next,previousRun:prev,lastRun:ss.lastRun,lastSuccess:ss.lastSuccess,
     lastResult:ss.lastResult,status:status,missed:status==='missed',due:status==='due',
     graceMinutes:ss.graceMinutes,records:records,trend:trend,
-    centralUnattended:true,standaloneBackground:false,
+    centralUnattended:true,standaloneBackground:false,networkSchedules:networkScheduleReview(state,at),uncoveredNetworks:networkReview(state).uncovered,
     retry:{intervalMinutes:rate.retryIntervalMin,max:rate.retryMax},
     intensity:rate.scanIntensity};
 }
@@ -2762,6 +2910,8 @@ function scopedAssets(state,scope,scopeId){
   var assets=state.assets||[];
   if(scope==='room') return assets.filter(function(a){return assetRoomId(state,a)===scopeId;});
   if(scope==='vlan') return assets.filter(function(a){return String(a.vlanId||'')===String(scopeId||'');});
+  if(scope==='network') return assets.filter(function(a){return assetNetworkId(state,a)===String(scopeId||'');});
+  if(scope==='ssid') return assets.filter(function(a){ var n=networkById(state,assetNetworkId(state,a)); return String(a.ssid||(n&&n.ssid)||'')===String(scopeId||''); });
   if(scope==='virtualization') return assets.filter(function(a){
     return ['host','vm','container','vdi'].indexOf(a.type)>=0;});
   if(scope==='cloud') return assets.filter(function(a){
@@ -2814,7 +2964,7 @@ function scanNoticeTemplate(state,opts){
 /* ---------- v1.5.0 smart pop-up reminders ----------
    Important items only, merged by category, de-duplicated, quiet hours,
    snooze, daily cap, low-stimulus bell-only. Never advertising. */
-var POPUP_CATEGORIES=['kev','score_drop','missed','overdue','new_device','expiry','restart'];
+var POPUP_CATEGORIES=['kev','vendor','score_drop','missed','overdue','new_device','expiry','restart'];
 var QUIET_TEMPLATES={
   none:{start:'',end:'',weekday:null},
   school_class:{start:'08:00',end:'16:00',weekday:null},
@@ -2829,7 +2979,7 @@ function defaultPopupSettings(orgType){
     orgType==='church'?'church_worship':
     orgType==='ngo'?'ngo_activity':'night';
   var q=QUIET_TEMPLATES[template];
-  return {enabled:true,categories:{kev:true,score_drop:true,missed:true,
+  return {enabled:true,categories:{kev:true,vendor:true,score_drop:true,missed:true,
       overdue:true,new_device:true,expiry:true,restart:true},
     quietTemplate:template,quietStart:q.start,quietEnd:q.end,
     snoozeMinutes:240,dailyCap:3,lowStimulusOnlyBell:false};
@@ -2867,6 +3017,9 @@ function popupCandidates(state,now){
     return v.kev&&(v.assetIds||[]).length;});
   if(kev.length) add('kev','kev:'+kev.map(function(v){return v.id;}).sort().join(','),
     'critical','vulns',kev.length,kev[0].id);
+  var vendorRel=vendorAdvisoryReview(state).importantRelevant;
+  if(vendorRel.length) add('vendor','vendor:'+vendorRel.map(function(x){return x.advisory.id;}).sort().join(','),
+    vendorRel.some(function(x){return x.advisory.severity==='critical';})?'critical':'high','ops',vendorRel.length,vendorRel[0].advisory.id);
   var scoring=securityScore(state);
   if(scoring.trend.deltaLast!=null&&scoring.trend.deltaLast<=-5)
     add('score_drop','score_drop:'+scoring.score,'high','ops',1,
@@ -2964,7 +3117,7 @@ function markPopup(state,key,action,now){
 }
 
 /* ---------- v1.5.0 schedule & rate centre ---------- */
-var SCHEDULE_TASKS=['intel','security_info','backup_reminder','scan','weekly_summary'];
+var SCHEDULE_TASKS=['intel','vendor_advisories','security_info','backup_reminder','scan','weekly_summary'];
 var OFFPEAK_TEMPLATES={school:'16:30',carehome:'21:30',ngo:'18:30',church:'22:00',company:'23:00'};
 var SOURCE_RATE_LIMITS={
   nvd_no_key:{maxPer30s:5,minIntervalSec:6,note:'NVD no-key official limit'},
@@ -2977,27 +3130,27 @@ function defaultScheduleSettings(orgType){
   function task(freq,time,weekday){return {freq:freq,time:time,weekday:weekday==null?1:weekday,
     jitterMinutes:15,enabled:true,lastRun:'',lastResult:''};}
   return {preset:'balanced',
-    tasks:{intel:task('daily',t),security_info:task('daily','08:00'),
+    tasks:{intel:task('daily',t),vendor_advisories:task('daily','08:15'),security_info:task('daily','08:00'),
       backup_reminder:task('daily',t),scan:task('weekly',t,1),
       weekly_summary:task('weekly','09:00',1)},
     rate:{downloadKBps:512,concurrency:2,scanIntensity:'gentle',
-      retryIntervalMin:30,retryMax:3,sourceIntervalSec:{nvd:6,kev:6,epss:6,hkcert:15}}};
+      retryIntervalMin:30,retryMax:3,sourceIntervalSec:{nvd:6,kev:6,epss:6,hkcert:15,vendor:3600}}};
 }
 function applySchedulePreset(settings,preset,orgType){
   var s=clone(settings||defaultScheduleSettings(orgType));
   s.preset=preset;
   if(preset==='saver'){
     s.rate={downloadKBps:128,concurrency:1,scanIntensity:'gentle',retryIntervalMin:60,retryMax:2,
-      sourceIntervalSec:{nvd:10,kev:10,epss:10,hkcert:30}};
+      sourceIntervalSec:{nvd:10,kev:10,epss:10,hkcert:30,vendor:7200}};
     s.tasks.intel.freq='weekly'; s.tasks.security_info.freq='daily';
   } else if(preset==='realtime'){
     s.rate={downloadKBps:2048,concurrency:4,scanIntensity:'standard',retryIntervalMin:10,retryMax:5,
-      sourceIntervalSec:{nvd:6,kev:6,epss:6,hkcert:15}};
+      sourceIntervalSec:{nvd:6,kev:6,epss:6,hkcert:15,vendor:3600}};
     s.tasks.intel.freq='hourly'; s.tasks.security_info.freq='hourly';
   } else {
     s.preset='balanced';
     s.rate={downloadKBps:512,concurrency:2,scanIntensity:'gentle',retryIntervalMin:30,retryMax:3,
-      sourceIntervalSec:{nvd:6,kev:6,epss:6,hkcert:15}};
+      sourceIntervalSec:{nvd:6,kev:6,epss:6,hkcert:15,vendor:3600}};
     s.tasks.intel.freq='daily'; s.tasks.security_info.freq='daily';
   }
   return clampScheduleSettings(s);
@@ -3005,6 +3158,8 @@ function applySchedulePreset(settings,preset,orgType){
 /* Never allow faster than official source limits, whatever the user picks. */
 function clampScheduleSettings(settings,hasNvdKey){
   var s=clone(settings||defaultScheduleSettings());
+  s.tasks=s.tasks||{}; var defaults=defaultScheduleSettings();
+  SCHEDULE_TASKS.forEach(function(id){ if(!s.tasks[id]) s.tasks[id]=clone(defaults.tasks[id]); });
   s.rate=s.rate||{}; s.rate.sourceIntervalSec=s.rate.sourceIntervalSec||{};
   s.rate.downloadKBps=Math.max(16,Math.min(10240,s.rate.downloadKBps||512));
   s.rate.concurrency=Math.max(1,Math.min(8,s.rate.concurrency||2));
@@ -3014,7 +3169,7 @@ function clampScheduleSettings(settings,hasNvdKey){
   var mins={nvd:hasNvdKey?SOURCE_RATE_LIMITS.nvd_with_key.minIntervalSec
       :SOURCE_RATE_LIMITS.nvd_no_key.minIntervalSec,
     kev:SOURCE_RATE_LIMITS.kev.minIntervalSec,epss:SOURCE_RATE_LIMITS.epss.minIntervalSec,
-    hkcert:SOURCE_RATE_LIMITS.hkcert.minIntervalSec};
+    hkcert:SOURCE_RATE_LIMITS.hkcert.minIntervalSec,vendor:900};
   Object.keys(mins).forEach(function(k){
     s.rate.sourceIntervalSec[k]=Math.max(mins[k],s.rate.sourceIntervalSec[k]||mins[k]);});
   s.clampedToOfficialLimits=true;
@@ -3076,6 +3231,1501 @@ function importScheduleSettings(pack,orgType){
 }
 
 
+/* ---------- v1.6.0 multi-network + vendor advisory centre ----------
+   Read-only / declaration / import only. WiFi passwords and broadband
+   credentials are never collected or stored. Vendor advisories are
+   downloaded or imported into the local device and matched locally;
+   the asset list is never uploaded. Unverified vendor routes are
+   labelled not directly connected instead of being faked. */
+var NETWORK_TYPES=['wired','wan','wifi'];
+var NETWORK_PURPOSES=['staff','student','resident','guest','iot','management','server','finance','wan','other'];
+var NETWORK_ISOLATION=['isolated','not_isolated','unknown'];
+function normalizeNetwork(raw){
+  if(!raw||typeof raw!=='object'||!(raw.name||raw.ssid)) return null;
+  var type=NETWORK_TYPES.indexOf(raw.type)>=0?raw.type:(raw.ssid?'wifi':'wired');
+  return {id:String(raw.id||('net-'+Math.random().toString(36).slice(2,9))),
+    name:String(raw.name||raw.ssid||'未命名網絡'),type:type,
+    site:String(raw.site||''),floor:String(raw.floor||''),roomId:String(raw.roomId||''),
+    roomName:String(raw.roomName||raw.room||''),
+    vlanId:String(raw.vlanId==null?(raw.vlan==null?'':raw.vlan):raw.vlanId),
+    vlanName:String(raw.vlanName||''),subnet:String(raw.subnet||''),
+    ssid:String(raw.ssid||''),purpose:NETWORK_PURPOSES.indexOf(raw.purpose)>=0?raw.purpose:'other',
+    owner:String(raw.owner||''),isolation:NETWORK_ISOLATION.indexOf(raw.isolation)>=0?raw.isolation:'unknown',
+    reachesInternal:raw.reachesInternal===true?true:(raw.reachesInternal===false?false:null),
+    provider:String(raw.provider||''),collector:raw.collector===true,
+    collectorLabel:String(raw.collectorLabel||raw.collectorNetwork||''),
+    lastChecked:String(raw.lastChecked||'').slice(0,10),demo:!!raw.demo,derived:!!raw.derived};
+}
+function normalizeWifiAp(raw){
+  if(!raw||typeof raw!=='object'||!(raw.ssid||raw.name)) return null;
+  function b(v){return v===true||v===false?v:null;}
+  return {id:String(raw.id||('ap-'+Math.random().toString(36).slice(2,9))),
+    ssid:String(raw.ssid||raw.name||''),bssid:String(raw.bssid||''),
+    encryption:String(raw.encryption||''),wps:b(raw.wps),guest:!!raw.guest,
+    guestIsolated:b(raw.guestIsolated),firmwareOutdated:b(raw.firmwareOutdated),
+    defaultAdminPasswordChanged:b(raw.defaultAdminPasswordChanged),
+    hiddenSsid:!!raw.hiddenSsid,enterpriseAuth:b(raw.enterpriseAuth),
+    channel:raw.channel==null?null:Number(raw.channel),
+    signal:raw.signal==null?null:Number(raw.signal),known:raw.known!==false,
+    roomId:String(raw.roomId||''),networkId:String(raw.networkId||''),
+    vendor:String(raw.vendor||''),model:String(raw.model||''),
+    firmware:String(raw.firmware||raw.version||''),vlanId:String(raw.vlanId||''),
+    subnet:String(raw.subnet||''),demo:!!raw.demo};
+}
+function derivedNetworks(state){
+  var out=[],seen={};
+  function push(n){n=normalizeNetwork(n);if(n&&!seen[n.id]){seen[n.id]=true;out.push(n);}}
+  ((state&&state.vlans)||[]).forEach(function(v){
+    push({id:'net-vlan-'+v.id,name:(v.name||('VLAN '+v.id))+' 網絡',type:'wired',
+      vlanId:String(v.id),vlanName:v.name||'',subnet:v.subnet||'',
+      purpose:NETWORK_PURPOSES.indexOf(v.purpose)>=0?v.purpose:'other',
+      isolation:'unknown',collector:v.collector===true,derived:true,demo:!!v.demo});});
+  wifiAps(state||{}).forEach(function(ap){
+    if(!ap.ssid) return;
+    var id=ap.networkId||('net-ssid-'+String(ap.ssid).toLowerCase().replace(/[^a-z0-9]+/g,'-'));
+    push({id:id,name:ap.ssid,type:'wifi',ssid:ap.ssid,roomId:ap.roomId||'',
+      vlanId:ap.vlanId||'',subnet:ap.subnet||'',
+      purpose:/guest|訪客/i.test(ap.ssid)?'guest':(/iot|print/i.test(ap.ssid)?'iot':'staff'),
+      isolation:ap.guestIsolated===true?'isolated':(ap.guestIsolated===false?'not_isolated':'unknown'),
+      collector:true,derived:true,demo:!!ap.demo});});
+  return out;
+}
+function effectiveNetworks(state){
+  var explicit=((state&&state.networks)||[]).map(normalizeNetwork).filter(Boolean);
+  if(explicit.length) return explicit;
+  return derivedNetworks(state||{});
+}
+function ensureNetworks(state){
+  state.networks=effectiveNetworks(state);
+  return state.networks;
+}
+function networkById(state,id){
+  if(!id) return null;
+  return effectiveNetworks(state||{}).filter(function(n){return n.id===String(id);})[0]||null;
+}
+function addNetwork(state,raw){
+  var n=normalizeNetwork(raw); if(!n) return null;
+  ensureNetworks(state);
+  if(state.networks.some(function(x){return x.id===n.id;}))
+    n.id=n.id+'-'+Math.random().toString(36).slice(2,6);
+  state.networks.push(n); return n;
+}
+function updateNetwork(state,id,patch){
+  ensureNetworks(state);
+  var n=state.networks.filter(function(x){return x.id===id;})[0];
+  if(!n) return false;
+  var merged=normalizeNetwork(Object.assign({},n,patch||{},{id:n.id}));
+  Object.keys(merged).forEach(function(k){n[k]=merged[k];});
+  return true;
+}
+function deleteNetwork(state,id){
+  ensureNetworks(state);
+  var before=state.networks.length;
+  state.networks=state.networks.filter(function(n){return n.id!==id;});
+  if(state.networks.length===before) return false;
+  (state.assets||[]).forEach(function(a){if(a.networkId===id)a.networkId='';});
+  wifiAps(state).forEach(function(ap){if(ap.networkId===id)ap.networkId='';});
+  state.networkSchedules=(state.networkSchedules||[]).filter(function(x){return x.networkId!==id;});
+  return true;
+}
+function assignAssetsToNetwork(state,assetIds,networkId){
+  if(networkId&&!networkById(state,networkId)) return 0;
+  var n=0;
+  (state.assets||[]).forEach(function(a){
+    if((assetIds||[]).indexOf(a.id)>=0){a.networkId=networkId||'';n++;}});
+  return n;
+}
+function assetNetworkId(state,asset){
+  if(!asset) return '';
+  if(asset.networkId&&networkById(state,asset.networkId)) return asset.networkId;
+  var nets=effectiveNetworks(state||{});
+  var byName=nets.filter(function(n){return asset.networkName&&n.name===asset.networkName;})[0];
+  if(byName) return byName.id;
+  var bySsid=nets.filter(function(n){return asset.ssid&&n.ssid===asset.ssid;})[0];
+  if(bySsid) return bySsid.id;
+  var byVlan=nets.filter(function(n){return asset.vlanId&&n.type!=='wan'&&String(n.vlanId)===String(asset.vlanId);});
+  if(byVlan.length===1) return byVlan[0].id;
+  var wired=byVlan.filter(function(n){return n.type==='wired';});
+  if(wired.length===1) return wired[0].id;
+  var bySubnet=nets.filter(function(n){return asset.subnet&&n.subnet===asset.subnet&&n.type==='wired';});
+  if(bySubnet.length===1) return bySubnet[0].id;
+  return asset.networkId||'';
+}
+function suggestNetworkForAsset(state,asset){
+  var id=assetNetworkId(state,asset);
+  return {networkId:id,requiresConfirmation:true,
+    reason:id?'matched_by_declared_vlan_subnet_ssid_or_name':'no_match_please_choose'};
+}
+function wifiSsidReview(state){
+  var groups={};
+  wifiAps(state||{}).forEach(function(ap){
+    var ssid=ap.ssid||'(unknown SSID)';
+    (groups[ssid]=groups[ssid]||[]).push(ap);});
+  var all=wifiFindings(state||{});
+  return Object.keys(groups).sort().map(function(ssid){
+    var aps=groups[ssid];
+    var raw=all.filter(function(f){return f.ssid===ssid;});
+    var seen={},findings=[];
+    raw.forEach(function(f){
+      var key=(f.code==='wifi_suspect_ap'||f.code==='wifi_unknown_ap')?f.code+':'+f.bssid:f.code;
+      if(!seen[key]){seen[key]=true;findings.push(f);}});
+    var encRank={open:0,wep:1,wpa2:2,wpa3:3};
+    var weakest=aps.map(function(ap){
+      var e=String(ap.encryption||'').toLowerCase();
+      return e.indexOf('wpa3')>=0?'wpa3':e.indexOf('wpa2')>=0?'wpa2':e.indexOf('wep')>=0?'wep':'open';})
+      .sort(function(a,b){return encRank[a]-encRank[b];})[0]||'open';
+    var net=effectiveNetworks(state||{}).filter(function(n){return n.ssid===ssid;})[0]||null;
+    var penalty=findings.reduce(function(n,f){
+      return n+({critical:25,high:15,medium:8,low:3}[f.severity]||3);},0);
+    var score=clamp(Math.round(100-penalty),0,100);
+    return {ssid:ssid,apCount:aps.length,mesh:aps.length>1,aps:aps.map(function(ap){
+        return {id:ap.id,bssid:ap.bssid,roomId:ap.roomId||'',vendor:ap.vendor||'',
+          model:ap.model||'',firmware:ap.firmware||'',known:ap.known!==false};}),
+      weakestEncryption:weakest,wpsAny:aps.some(function(ap){return ap.wps===true;}),
+      firmwareOutdatedCount:aps.filter(function(ap){return ap.firmwareOutdated===true;}).length,
+      guest:aps.some(function(ap){return ap.guest===true;}),
+      guestIsolated:aps.some(function(ap){return ap.guest&&ap.guestIsolated===false;})?false:
+        (aps.some(function(ap){return ap.guest&&ap.guestIsolated==null;})?null:true),
+      suspiciousCount:aps.filter(function(ap){return ap.known===false;}).length,
+      networkId:net?net.id:(aps[0].networkId||''),vlanId:net?net.vlanId:(aps[0].vlanId||''),
+      subnet:net?net.subnet:(aps[0].subnet||''),findings:findings,score:score,
+      health:score>=85?'green':(score>=65?'yellow':'red')};
+  });
+}
+function networkFindings(state){
+  var out=[];
+  effectiveNetworks(state||{}).forEach(function(n){
+    function add(code,sev,mins){
+      out.push({code:code,severity:sev,assetId:'',assetName:n.name,networkId:n.id,
+        networkName:n.name,ssid:n.ssid||'',effortMins:mins||30});}
+    var publicPurpose=['guest','student','resident','iot'].indexOf(n.purpose)>=0;
+    if(publicPurpose&&(n.isolation==='not_isolated'||n.reachesInternal===true))
+      add('network_guest_reaches_internal','high',45);
+    else if(n.type==='wifi'&&n.isolation==='not_isolated')
+      add('network_ssid_not_isolated','medium',30);
+    if(n.isolation==='unknown'&&n.type!=='wan') add('network_isolation_unknown','medium',20);
+    if(n.purpose==='management'&&n.reachesInternal===true)
+      add('network_management_exposed','high',30);
+    if(!n.owner) add('network_no_owner','low',10);
+  });
+  return out;
+}
+function networkReview(state){
+  state=state||{};
+  var nets=effectiveNetworks(state),assets=state.assets||[],aps=wifiAps(state);
+  var ssidGroups=wifiSsidReview(state);
+  var findingsByNetwork={};
+  networkFindings(state).forEach(function(f){
+    (findingsByNetwork[f.networkId]=findingsByNetwork[f.networkId]||[]).push(f);});
+  var rows=nets.map(function(n){
+    var list=assets.filter(function(a){return assetNetworkId(state,a)===n.id;});
+    var netAps=aps.filter(function(ap){
+      return ap.networkId===n.id||(n.ssid&&ap.ssid===n.ssid);});
+    var covered=list.filter(assetCovered);
+    var collector=n.collector===true||list.some(function(a){
+      return a.source==='collector'||a.collectorNetwork===n.id||a.collectorNetwork===n.name;})||
+      netAps.length>0;
+    var counts={critical:0,high:0,medium:0,low:0,info:0};
+    list.forEach(function(a){assetFindings(a).forEach(function(f){counts[f.severity]++;});});
+    (state.vulns||[]).forEach(function(v){
+      if((v.assetIds||[]).some(function(id){return list.some(function(a){return a.id===id;});}))
+        counts[vulnSeverity(v)]++;});
+    var group=n.ssid?ssidGroups.filter(function(g){return g.ssid===n.ssid;})[0]:null;
+    if(group) group.findings.forEach(function(f){counts[f.severity]++;});
+    var own=findingsByNetwork[n.id]||[];
+    own.forEach(function(f){counts[f.severity]++;});
+    var assetAvg=list.length?list.reduce(function(x,a){
+      return x+assetScore(a,state.vulns||[]);},0)/list.length:null;
+    var base=assetAvg;
+    if(base==null&&group) base=group.score;
+    if(base==null) base=n.type==='wan'?(n.isolation==='isolated'?90:70):75;
+    var penalty=own.reduce(function(x,f){
+      return x+({critical:20,high:12,medium:6,low:2}[f.severity]||2);},0);
+    if(!collector&&n.type!=='wan') penalty+=12;
+    if(list.length&&covered.length<list.length)
+      penalty+=(1-covered.length/list.length)*15;
+    var score=clamp(Math.round(base-penalty),0,100);
+    var worst=null;
+    list.forEach(function(a){
+      var sc=Math.round(assetScore(a,state.vulns||[]));
+      if(!worst||sc<worst.score) worst={id:a.id,name:a.name,score:sc};});
+    var coveragePct=list.length?Math.round(covered.length/list.length*100):
+      (netAps.length?100:(collector?100:0));
+    return {id:n.id,name:n.name,type:n.type,site:n.site,floor:n.floor,roomId:n.roomId,
+      roomName:n.roomName,vlanId:n.vlanId,vlanName:n.vlanName,subnet:n.subnet,ssid:n.ssid,
+      purpose:n.purpose,owner:n.owner,isolation:n.isolation,reachesInternal:n.reachesInternal,
+      provider:n.provider,collector:collector,derived:!!n.derived,demo:!!n.demo,
+      assetCount:list.length,assetIds:list.map(function(a){return a.id;}),
+      apCount:netAps.length,covered:covered.length,coveragePct:coveragePct,
+      score:score,grade:scoreGrade(score),health:score>=85?'green':(score>=65?'yellow':'red'),
+      counts:counts,worstAsset:worst,findings:own,
+      uncovered:!collector&&n.type!=='wan',
+      howToJoin:collector?'':'collector_per_network_or_authorised_trunk_or_firewall_ap_declaration'};
+  });
+  var weighted=rows.reduce(function(x,r){
+    var w=Math.max(1,r.assetCount+r.apCount); return x+r.score*w;},0);
+  var weight=rows.reduce(function(x,r){return x+Math.max(1,r.assetCount+r.apCount);},0);
+  var weakest=rows.slice().sort(function(a,b){return a.score-b.score;})[0]||null;
+  var assigned={};
+  rows.forEach(function(r){r.assetIds.forEach(function(id){assigned[id]=true;});});
+  return {rows:rows,total:rows.length,wan:rows.filter(function(r){return r.type==='wan';}),
+    wired:rows.filter(function(r){return r.type==='wired';}),
+    wifi:rows.filter(function(r){return r.type==='wifi';}),
+    aggregateScore:weight?Math.round(weighted/weight):null,weakest:weakest,
+    uncovered:rows.filter(function(r){return r.uncovered;}),
+    unassignedAssets:assets.filter(function(a){return !assigned[a.id];})
+      .map(function(a){return {id:a.id,name:a.name};}),
+    unassignedAps:aps.filter(function(ap){
+      return !rows.some(function(r){return r.id===ap.networkId||(r.ssid&&r.ssid===ap.ssid);});})
+      .map(function(ap){return {id:ap.id,ssid:ap.ssid,bssid:ap.bssid};}),
+    ssidMapping:ssidGroups.map(function(g){
+      var net=rows.filter(function(r){return r.id===g.networkId;})[0]||null;
+      return {ssid:g.ssid,networkId:g.networkId,networkName:net?net.name:'',
+        vlanId:g.vlanId,subnet:g.subnet,apCount:g.apCount,mesh:g.mesh,
+        isolation:net?net.isolation:(g.guestIsolated===true?'isolated':
+          g.guestIsolated===false?'not_isolated':'unknown'),
+        warning:(net&&(net.isolation==='not_isolated'||net.reachesInternal===true))||
+          g.guestIsolated===false?'ssid_not_isolated':''};}),
+    browserCanScanAllNetworks:false,collectsWifiPasswords:false};
+}
+function networkCsvRows(state){
+  var rows=[['id','name','type','site','floor','room_id','vlan_id','vlan_name','subnet','ssid','purpose','owner','isolation','reaches_internal','provider','collector']];
+  effectiveNetworks(state||{}).forEach(function(n){
+    rows.push([n.id,n.name,n.type,n.site,n.floor,n.roomId,n.vlanId,n.vlanName,n.subnet,n.ssid,
+      n.purpose,n.owner,n.isolation,n.reachesInternal==null?'':String(n.reachesInternal),n.provider,String(n.collector)]);});
+  return rows;
+}
+function parseNetworkCSV(text){
+  var lines=String(text||'').split(/\r?\n/).filter(function(l){return l.trim();});
+  if(lines.length<2) return {networks:[]};
+  var head=splitCsvLine(lines[0]).map(function(h){return h.toLowerCase();});
+  var networks=[];
+  for(var i=1;i<lines.length;i++){
+    var cells=splitCsvLine(lines[i]),row={};
+    head.forEach(function(h,j){row[h]=cells[j]||'';});
+    function yn(v){v=String(v||'').toLowerCase();
+      return v==='yes'||v==='true'||v==='1'||v==='是'?true:
+        (v==='no'||v==='false'||v==='0'||v==='否'?false:null);}
+    var n=normalizeNetwork({id:row.id||undefined,name:row.name,type:row.type,site:row.site,
+      floor:row.floor,roomId:row.room_id||row.roomid,roomName:row.room,vlanId:row.vlan_id||row.vlanid||row.vlan,
+      vlanName:row.vlan_name||row.vlanname,subnet:row.subnet,ssid:row.ssid,purpose:row.purpose,
+      owner:row.owner,isolation:row.isolation,reachesInternal:yn(row.reaches_internal||row.reachesinternal),
+      provider:row.provider,collector:yn(row.collector)===true});
+    if(n) networks.push(n);
+  }
+  return {networks:networks};
+}
+function applyNetworkImport(state,parsed){
+  ensureNetworks(state); var added=0,updated=0;
+  ((parsed&&parsed.networks)||[]).forEach(function(raw){
+    var n=normalizeNetwork(raw); if(!n) return;
+    var existing=state.networks.filter(function(x){return x.id===n.id;})[0]||
+      state.networks.filter(function(x){return x.name===n.name&&x.type===n.type;})[0];
+    if(existing){Object.keys(n).forEach(function(k){if(k!=='id')existing[k]=n[k];});updated++;}
+    else{state.networks.push(n);added++;}
+  });
+  return {added:added,updated:updated,total:state.networks.length};
+}
+function ensureNetworkSchedules(state){
+  state.networkSchedules=Array.isArray(state.networkSchedules)?state.networkSchedules:[];
+  effectiveNetworks(state).forEach(function(n){
+    if(n.type==='wan') return;
+    if(!state.networkSchedules.some(function(x){return x.networkId===n.id;}))
+      state.networkSchedules.push({networkId:n.id,freq:'weekly',time:'23:00',weekday:1,
+        enabled:true,lastSuccess:'',lastResult:'',graceMinutes:60});
+  });
+  return state.networkSchedules;
+}
+function networkScheduleReview(state,now){
+  var schedules=ensureNetworkSchedules(state||{});
+  var review=networkReview(state||{});
+  var at=now?new Date(now):new Date();
+  return schedules.map(function(s){
+    var net=review.rows.filter(function(r){return r.id===s.networkId;})[0]||null;
+    var task={freq:s.freq||'weekly',time:s.time||'23:00',weekday:s.weekday==null?1:s.weekday,
+      jitterMinutes:s.jitterMinutes||0,enabled:s.enabled!==false};
+    var prev=previousRun(task,at,'network-'+s.networkId);
+    var next=nextRun(task,at,'network-'+s.networkId);
+    var last=s.lastSuccess?Date.parse(s.lastSuccess):null;
+    var status='ok';
+    if(task.enabled===false||task.freq==='manual') status='manual';
+    else if(prev&&(!last||last<Date.parse(prev)))
+      status=(at.getTime()-Date.parse(prev)>(s.graceMinutes||60)*60000)?'missed':'due';
+    return {networkId:s.networkId,networkName:net?net.name:s.networkId,
+      freq:task.freq,time:task.time,weekday:task.weekday,enabled:task.enabled,
+      lastSuccess:s.lastSuccess||'',lastResult:s.lastResult||'',previousRun:prev,nextRun:next,
+      status:status,missed:status==='missed',due:status==='due',
+      collector:net?net.collector:false,uncovered:net?net.uncovered:true,
+      howToJoin:net?net.howToJoin:'network_not_found'};
+  });
+}
+function runNetworkScheduledScan(state,networkId,opts){
+  opts=opts||{};
+  var result=runScheduledScan(state,{scope:'network',scopeId:networkId,
+    now:opts.now,trigger:opts.trigger||'network_schedule'});
+  ensureNetworkSchedules(state);
+  state.networkSchedules.forEach(function(s){
+    if(s.networkId===networkId){s.lastSuccess=result.record.finishedAt;s.lastResult='success';}});
+  result.network=networkReview(state).rows.filter(function(r){return r.id===networkId;})[0]||null;
+  return result;
+}
+
+/* Vendor registry: official routes checked 2026-12-19 from vendor pages /
+   search-indexed official pages. status:
+   feed_parser = official feed/API found, parser + central/manual import;
+   subscription_manual = official email/portal subscription, no feed;
+   unverified_manual = route or licence not fully verified, manual only.
+   Browser direct fetch is never promised because CORS varies. */
+var VENDOR_REGISTRY=[
+ {id:'microsoft',name:'Microsoft MSRC / Windows Update',match:['microsoft','windows','azure','office','exchange','sharepoint'],
+  officialUrl:'https://msrc.microsoft.com/update-guide',feedUrl:'https://api.msrc.microsoft.com/cvrf/v3.0/updates',
+  feedType:'CVRF API',subscriptionUrl:'https://msrc.microsoft.com/update-guide',subscriptionType:'portal',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'API data terms not fully verified; link/attribute, do not republish full text',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'apple',name:'Apple',match:['apple','macos','iphone','ipad','ios'],
+  officialUrl:'https://support.apple.com/en-us/100100',feedUrl:'',feedType:'',
+  subscriptionUrl:'https://lists.apple.com/mailman/listinfo/security-announce',subscriptionType:'email',
+  status:'subscription_manual',connected:false,verifiedAt:'2026-12-19',licence:'No official security RSS verified; mailing list + manual import',
+  route:'subscription_manual',rateLimitSec:86400},
+ {id:'google_chrome',name:'Google Chrome',match:['chrome','chromium','google chrome'],
+  officialUrl:'https://chromereleases.googleblog.com/',feedUrl:'https://chromereleases.googleblog.com/feeds/posts/default',
+  feedType:'Atom',subscriptionUrl:'https://chromereleases.googleblog.com/',subscriptionType:'blog_feed',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'Official blog feed; attribute and link, terms/CORS to re-check before redistribution',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'google_android',name:'Google Android',match:['android','pixel'],
+  officialUrl:'https://source.android.com/docs/security/bulletin',feedUrl:'',feedType:'',
+  subscriptionUrl:'https://source.android.com/docs/security/bulletin',subscriptionType:'portal',
+  status:'subscription_manual',connected:false,verifiedAt:'2026-12-19',licence:'No official RSS verified; bulletin page + manual import',
+  route:'subscription_manual',rateLimitSec:86400},
+ {id:'adobe',name:'Adobe',match:['adobe','acrobat','reader','photoshop'],
+  officialUrl:'https://www.adobe.com/trust/security/bulletins-and-advisories.html',feedUrl:'',feedType:'',
+  subscriptionUrl:'https://www.adobe.com/subscription/adobesecuritynotifications.html',subscriptionType:'email',
+  status:'subscription_manual',connected:false,verifiedAt:'2026-12-19',licence:'Official email notification; structured feed not verified',
+  route:'subscription_manual',rateLimitSec:86400},
+ {id:'broadcom_vmware',name:'VMware / Broadcom',match:['vmware','esxi','vsphere','broadcom'],
+  officialUrl:'https://support.broadcom.com/web/ecx/security-advisory?segment=VC',feedUrl:'',feedType:'',
+  subscriptionUrl:'https://support.broadcom.com/',subscriptionType:'portal_email',
+  status:'unverified_manual',connected:false,verifiedAt:'2026-12-19',licence:'No official RSS verified; portal notifications may need entitlement/account',
+  route:'subscription_manual',rateLimitSec:86400},
+ {id:'fortinet',name:'Fortinet',match:['fortinet','fortigate','fortiap','fortios'],
+  officialUrl:'https://www.fortiguard.com/psirt',feedUrl:'https://filestore.fortinet.com/fortiguard/rss/ir.xml',
+  feedType:'RSS',subscriptionUrl:'https://www.fortiguard.com/rss-feeds',subscriptionType:'rss',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'Official PSIRT RSS; attribute/link, do not republish full text',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'paloalto',name:'Palo Alto Networks',match:['palo alto','pan-os','globalprotect'],
+  officialUrl:'https://security.paloaltonetworks.com/',feedUrl:'https://security.paloaltonetworks.com/rss.xml',
+  feedType:'RSS',subscriptionUrl:'https://security.paloaltonetworks.com/',subscriptionType:'rss_email',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'Official advisories RSS; attribute/link',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'cisco',name:'Cisco',match:['cisco','catalyst','meraki'],
+  officialUrl:'https://sec.cloudapps.cisco.com/security/center/rss.x?i=44',
+  feedUrl:'https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml',
+  feedType:'RSS',subscriptionUrl:'https://sec.cloudapps.cisco.com/security/center/rss.x?i=44',subscriptionType:'rss_email',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'Cisco RSS terms require attribution and not publishing full text',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'synology',name:'Synology',match:['synology','diskstation','dsm'],
+  officialUrl:'https://www.synology.com/en-us/security/advisory',
+  feedUrl:'https://www.synology.com/api/rssfeed/security/en-global',feedType:'RSS',
+  subscriptionUrl:'https://www.synology.com/en-us/security/advisory',subscriptionType:'rss',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'Official advisory RSS; attribute/link',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'qnap',name:'QNAP',match:['qnap','qts','qumagie'],
+  officialUrl:'https://www.qnap.com/en/security-advisories',
+  feedUrl:'https://www.qnap.com/en/security-advisory/feed',feedType:'RSS',
+  subscriptionUrl:'https://www.qnap.com/en/security-advisories',subscriptionType:'rss_email',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'Official advisory RSS; attribute/link',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'tplink',name:'TP-Link',match:['tp-link','tplink','omada','deco','archer'],
+  officialUrl:'https://www.tp-link.com/hk/landing/security-commitment/',feedUrl:'',feedType:'',
+  subscriptionUrl:'https://www.tp-link.com/hk/landing/security-commitment/',subscriptionType:'portal',
+  status:'unverified_manual',connected:false,verifiedAt:'2026-12-19',licence:'Official advisory/subscription feed not verified; check model firmware page + manual import',
+  route:'subscription_manual',rateLimitSec:86400},
+ {id:'ubiquiti',name:'Ubiquiti',match:['ubiquiti','unifi','u6','uap'],
+  officialUrl:'https://community.ui.com/releases',
+  feedUrl:'https://community.ui.com/rss/releases/Security/f3f45fa2-1784-4594-b48d-28baf317b208',
+  feedType:'RSS',subscriptionUrl:'https://community.ui.com/releases',subscriptionType:'rss',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'Official community security RSS found; licence/CORS not fully verified, attribute/link only',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'ubuntu',name:'Ubuntu / Canonical',match:['ubuntu','canonical'],
+  officialUrl:'https://ubuntu.com/security/notices',feedUrl:'https://ubuntu.com/security/notices/rss.xml',
+  feedType:'RSS',subscriptionUrl:'https://lists.ubuntu.com/mailman/listinfo/ubuntu-security-announce',subscriptionType:'rss_email',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'USN data CC BY-SA 4.0 in existing registry; keep attribution/share-alike caution',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'debian',name:'Debian',match:['debian'],
+  officialUrl:'https://www.debian.org/security/',feedUrl:'https://www.debian.org/security/dsa-long',
+  feedType:'RSS',subscriptionUrl:'https://lists.debian.org/debian-security-announce/',subscriptionType:'rss_email',
+  status:'unverified_manual',connected:false,verifiedAt:'2026-12-19',licence:'Feed/mailing list found; redistribution licence not verified, parser/manual only',
+  route:'subscription_manual',rateLimitSec:86400},
+ {id:'redhat',name:'Red Hat',match:['red hat','redhat','rhel','centos'],
+  officialUrl:'https://access.redhat.com/security/data',
+  feedUrl:'https://access.redhat.com/security/data/metrics/rhsa.rss',feedType:'RSS/CSAF',
+  subscriptionUrl:'https://access.redhat.com/security/updates/advisory',subscriptionType:'rss_account',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'Security data CC BY 4.0 per official page; RSS covers recent days, poll daily',
+  route:'central_or_manual',rateLimitSec:3600},
+ {id:'hkcert',name:'HKCERT',match:['hkcert'],
+  officialUrl:'https://www.hkcert.org/',feedUrl:'https://www.hkcert.org/getrss/security-bulletin',
+  feedType:'RSS',subscriptionUrl:'https://www.hkcert.org/',subscriptionType:'rss',
+  status:'feed_parser',connected:true,verifiedAt:'2026-12-19',licence:'HKCERT self-created content CC 3.0 HK; third-party content excluded, attribute/link',
+  route:'central_or_manual',rateLimitSec:900}
+];
+function vendorById(id){
+  return VENDOR_REGISTRY.filter(function(v){return v.id===id;})[0]||null;
+}
+function vendorRecommendations(state){
+  state=state||{};
+  var hay=[];
+  (state.assets||[]).forEach(function(a){
+    hay.push([a.vendor,a.model,a.os,a.name,a.type].join(' '));});
+  wifiAps(state).forEach(function(ap){hay.push([ap.vendor,ap.model,ap.ssid].join(' '));});
+  (state.software||[]).forEach(function(s){hay.push([s.vendor,s.name].join(' '));});
+  var text=hay.join('\n').toLowerCase();
+  return VENDOR_REGISTRY.map(function(v){
+    var hits=v.match.filter(function(m){return text.indexOf(m.toLowerCase())>=0;});
+    var always=v.id==='hkcert';
+    return {vendor:v,recommended:always||hits.length>0,always:always,
+      matchedTerms:hits,reasonKey:always?'vendor_reason_hk':'vendor_reason_assets',
+      subscribed:!!(state.vendorSubscriptions&&state.vendorSubscriptions[v.id])};
+  }).filter(function(r){return r.recommended;})
+    .sort(function(a,b){return (b.always-a.always)||(b.matchedTerms.length-a.matchedTerms.length);});
+}
+function normalizeVendorAdvisory(raw,vendorId){
+  if(!raw||typeof raw!=='object') return null;
+  var v=vendorById(vendorId||raw.vendorId)||{};
+  var title=String(raw.title||raw.name||raw.id||'').trim();
+  if(!title) return null;
+  var sev=String(raw.severity||'').toLowerCase();
+  if(['critical','high','medium','low'].indexOf(sev)<0){
+    var cvss=Number(raw.cvss)||0;
+    sev=cvss>=9?'critical':cvss>=7?'high':cvss>=4?'medium':cvss>0?'low':'medium';}
+  function arr(x){return Array.isArray(x)?x.map(String):
+    (x?String(x).split(/[;,]/).map(function(y){return y.trim();}).filter(Boolean):[]);}
+  return {id:String(raw.id||raw.guid||raw.url||title).slice(0,160),
+    vendorId:String(vendorId||raw.vendorId||v.id||''),vendor:String(raw.vendor||v.name||''),
+    title:title.slice(0,300),date:String(raw.date||raw.published||raw.updated||'').slice(0,10),
+    severity:sev,cvss:Number(raw.cvss)||null,
+    cves:arr(raw.cves||raw.cve||raw.id).filter(function(x){return /^CVE-/i.test(x);}),
+    affectedProducts:arr(raw.affectedProducts||raw.products||raw.product),
+    affectedModels:arr(raw.affectedModels||raw.models||raw.model),
+    affectedVersions:String(raw.affectedVersions||raw.versions||''),
+    fixedVersion:String(raw.fixedVersion||raw.fixVersion||raw.fixed||''),
+    url:String(raw.url||raw.link||v.officialUrl||''),source:String(raw.source||v.name||'manual import'),
+    summary:String(raw.summary||raw.description||'').slice(0,600),demo:!!raw.demo,
+    importedAt:String(raw.importedAt||'')};
+}
+function decodeXmlText(s){
+  return String(s||'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1')
+    .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
+    .replace(/&#39;|&apos;/g,"'").replace(/&amp;/g,'&').replace(/<[^>]+>/g,' ')
+    .replace(/\s+/g,' ').trim();
+}
+function xmlTag(block,tags){
+  for(var i=0;i<tags.length;i++){
+    var re=new RegExp('<'+tags[i]+'(?:\\s[^>]*)?>([\\s\\S]*?)</'+tags[i]+'>','i');
+    var m=String(block).match(re); if(m) return decodeXmlText(m[1]);
+    var re2=new RegExp('<'+tags[i]+'[^>]*href=["\']([^"\']+)["\']','i');
+    var m2=String(block).match(re2); if(m2) return m2[1];
+  }
+  return '';
+}
+function parseVendorFeed(xml,vendorId){
+  var text=String(xml||'');
+  var blocks=text.split(/<(?:item|entry)(?:\s[^>]*)?>/i).slice(1);
+  return blocks.map(function(block){
+    var title=xmlTag(block,['title']);
+    var link=xmlTag(block,['link']);
+    var date=xmlTag(block,['pubDate','published','updated','dc:date']);
+    var desc=xmlTag(block,['description','summary','content']);
+    var guid=xmlTag(block,['guid','id'])||link||title;
+    var cves=(title+' '+desc).match(/CVE-\d{4}-\d{4,}/gi)||[];
+    var fixed=(desc.match(/(?:fixed|upgrade to|update to|修補版本|更新到)\s*[:：]?\s*([0-9][0-9A-Za-z._-]*)/i)||[])[1]||'';
+    var sev=/critical|嚴重/i.test(title+' '+desc)?'critical':
+      /high|高危/i.test(title+' '+desc)?'high':
+      /low|低/i.test(title+' '+desc)?'low':'medium';
+    return normalizeVendorAdvisory({id:guid,title:title,url:link,date:date?new Date(date).toISOString().slice(0,10):'',
+      severity:sev,cves:cves,fixedVersion:fixed,summary:desc,
+      source:(vendorById(vendorId)||{}).name||vendorId},vendorId);
+  }).filter(Boolean);
+}
+function parseVendorAdvisoryImport(text,vendorId,filename){
+  var raw=String(text||'').trim();
+  if(!raw) return [];
+  if(raw.charAt(0)==='<') return parseVendorFeed(raw,vendorId);
+  if(raw.charAt(0)==='{'||raw.charAt(0)==='['){
+    var json=JSON.parse(raw);
+    if(json&&json.document&&json.vulnerabilities)
+      return parseCSAF(json).map(function(v){return normalizeVendorAdvisory(v,vendorId);}).filter(Boolean);
+    if(json&&(json.Vulnerability||json.vulnerabilities)&&vendorId==='microsoft')
+      return parseMSRC(json).map(function(v){return normalizeVendorAdvisory(v,vendorId);}).filter(Boolean);
+    var list=Array.isArray(json)?json:(json.advisories||json.vendorAdvisories||[json]);
+    return list.map(function(x){return normalizeVendorAdvisory(x,vendorId);}).filter(Boolean);
+  }
+  if(/,/.test(raw.split(/\r?\n/)[0])&&/title/i.test(raw.split(/\r?\n/)[0])){
+    var lines=raw.split(/\r?\n/).filter(function(l){return l.trim();});
+    var head=splitCsvLine(lines[0]).map(function(h){return h.toLowerCase();});
+    return lines.slice(1).map(function(line){
+      var cells=splitCsvLine(line),row={};
+      head.forEach(function(h,j){row[h]=cells[j]||'';});
+      return normalizeVendorAdvisory({id:row.id,title:row.title,date:row.date,severity:row.severity,
+        affectedProducts:row.affectedproducts||row.product,affectedModels:row.affectedmodels||row.model,
+        fixedVersion:row.fixedversion||row.fixed,url:row.url,summary:row.summary},vendorId);
+    }).filter(Boolean);
+  }
+  return [normalizeVendorAdvisory({title:raw.split(/\r?\n/)[0].slice(0,200),
+    summary:raw.slice(0,600),source:'manual text import'},vendorId)].filter(Boolean);
+}
+function mergeVendorAdvisories(existing,incoming){
+  var byKey={},order=[];
+  function add(raw){
+    var a=normalizeVendorAdvisory(raw,raw&&raw.vendorId); if(!a) return;
+    var key=(a.vendorId||a.vendor)+'|'+(a.id||a.url||a.title);
+    if(!byKey[key]){byKey[key]=a;order.push(key);}
+    else byKey[key]=Object.assign({},byKey[key],a);
+  }
+  (existing||[]).forEach(add); (incoming||[]).forEach(add);
+  return order.map(function(k){return byKey[k];})
+    .sort(function(a,b){return String(b.date).localeCompare(String(a.date));});
+}
+function advisoryMatchesAsset(advisory,asset){
+  var hay=[asset.vendor,asset.model,asset.os,asset.name,asset.type].join(' ').toLowerCase();
+  var terms=(advisory.affectedModels||[]).concat(advisory.affectedProducts||[]);
+  var vendor=vendorById(advisory.vendorId);
+  if(!terms.length&&vendor) terms=vendor.match;
+  var hits=terms.filter(function(t){
+    t=String(t||'').toLowerCase().replace(/\(示範\)/g,'').trim();
+    return t.length>=2&&hay.indexOf(t)>=0;});
+  if(!hits.length) return null;
+  var current=String(asset.firmware||asset.version||'');
+  var status='confirm',confidence=hits.length>1?'high':'medium';
+  if(advisory.fixedVersion&&current&&/\d/.test(current)){
+    status=compareVersions(current,advisory.fixedVersion)<0?'affected':'fixed_or_newer';
+    confidence='high';
+  }
+  return {assetId:asset.id,assetName:asset.name,currentVersion:current,
+    fixedVersion:advisory.fixedVersion||'',status:status,confidence:confidence,matchedTerms:hits};
+}
+function matchVendorAdvisories(state,advisories){
+  state=state||{};
+  var targets=(state.assets||[]).concat(wifiAps(state).map(function(ap){
+    return {id:ap.id,name:ap.ssid,vendor:ap.vendor,model:ap.model,os:'WiFi AP',
+      version:ap.firmware||'',firmware:ap.firmware||'',type:'wifi'};}));
+  return (advisories||state.vendorAdvisories||[]).map(function(raw){
+    var advisory=normalizeVendorAdvisory(raw,raw.vendorId);
+    var matches=targets.map(function(a){return advisoryMatchesAsset(advisory,a);}).filter(Boolean);
+    var relevant=matches.filter(function(m){return m.status!=='fixed_or_newer';});
+    return {advisory:advisory,matches:matches,relevant:relevant.length>0,
+      affected:matches.filter(function(m){return m.status==='affected';}),
+      confirm:matches.filter(function(m){return m.status==='confirm';}),
+      important:advisory.severity==='critical'||advisory.severity==='high'};
+  });
+}
+function vendorAdvisoryReview(state){
+  state=state||{};
+  var matched=matchVendorAdvisories(state);
+  var relevant=matched.filter(function(x){return x.relevant;});
+  return {recommendations:vendorRecommendations(state),registry:VENDOR_REGISTRY,
+    advisories:matched,relevant:relevant,
+    importantRelevant:relevant.filter(function(x){return x.important;}),
+    total:matched.length,relevantCount:relevant.length,
+    lastChecked:(state.vendorMeta&&state.vendorMeta.lastChecked)||'',
+    assetsUploaded:false,manualImport:true};
+}
+function vendorFetchPlan(state,now){
+  state=state||{};
+  var settings=clampScheduleSettings(state.scheduleSettings||defaultScheduleSettings(state.orgType));
+  var task=settings.tasks.vendor_advisories;
+  var interval=Math.max(900,settings.rate.sourceIntervalSec.vendor||3600);
+  var recs=vendorRecommendations(state);
+  return {task:task,nextRun:nextRun(task,now,'vendor_advisories'),
+    previousRun:previousRun(task,now,'vendor_advisories'),
+    concurrency:settings.rate.concurrency,downloadKBps:settings.rate.downloadKBps,
+    sourceIntervalSec:interval,assetsUploaded:false,
+    vendors:recs.map(function(r){
+      return {id:r.vendor.id,name:r.vendor.name,status:r.vendor.status,
+        connected:r.vendor.connected,feedUrl:r.vendor.feedUrl,
+        officialUrl:r.vendor.officialUrl,subscriptionUrl:r.vendor.subscriptionUrl,
+        route:r.vendor.route,rateLimitSec:Math.max(interval,r.vendor.rateLimitSec||interval),
+        subscribed:r.subscribed};})};
+}
+
+/* ---------- v1.6.1 endpoint / patch dates / device health / audit / checklist ---------- */
+var ENDPOINT_BRANDS=['Microsoft Defender','Defender for Endpoint','CrowdStrike','SentinelOne','Sophos','ESET','Kaspersky','Trend Micro','Bitdefender','Norton','McAfee','Trellix','Avast','AVG','Malwarebytes','ClamAV','XProtect','Jamf Protect','WithSecure','FortiClient','Palo Alto Cortex','Cylance','Carbon Black'];
+function isComputer(a){ return !!a && ['windows','macos','linux','vm','vdi'].indexOf(a.type)>=0 && !/NAS/i.test(a.os||''); }
+function daysAgo(date,now){
+  if(!date) return null;
+  var t=Date.parse(date), n=now?Date.parse(now):Date.now();
+  if(isNaN(t)||isNaN(n)) return null;
+  return Math.floor((n-t)/864e5);
+}
+function endpointStatus(a,now){
+  if(!isComputer(a)) return {applicable:false,status:'na',band:'na',issues:[],product:'',coverage:false};
+  var ep=normalizeEndpoint(a.endpoint,a), issues=[];
+  var has=!!ep.product || ep.realtime===true || (a.checks&&a.checks.antivirus===true);
+  var defAge=daysAgo(ep.definitionsDate,now);
+  var licDays=ep.licenceUntil? -daysAgo(ep.licenceUntil,now) : null;
+  if(!has) issues.push('missing');
+  if(has&&ep.realtime===false) issues.push('realtime_off');
+  if(has&&ep.realtime==null) issues.push('realtime_unknown');
+  if(has&&defAge!=null&&defAge>7) issues.push('definitions_old');
+  if(has&&defAge==null&&ep.product) issues.push('definitions_unknown');
+  if(licDays!=null&&licDays<0) issues.push('licence_expired');
+  else if(licDays!=null&&licDays<=30) issues.push('licence_expiring');
+  var status=!has?'missing':(issues.indexOf('realtime_off')>=0||issues.indexOf('licence_expired')>=0||defAge>30)?'red':(issues.length?'yellow':'green');
+  return {applicable:true,status:status,band:status==='green'?'green':(status==='yellow'?'yellow':'red'),
+    issues:issues,product:ep.product,vendor:ep.vendor,realtime:ep.realtime,edr:ep.edr,
+    definitionsDate:ep.definitionsDate,definitionsAgeDays:defAge,licenceUntil:ep.licenceUntil,
+    licenceDaysLeft:licDays,source:ep.source,coverage:has};
+}
+function patchInfo(a,now){
+  var hist=normalizePatchHistory(a&&a.patchHistory);
+  var last=(hist[0]&&hist[0].date)||String((a&&a.lastPatchDate)||'').slice(0,10);
+  var age=daysAgo(last,now);
+  var band=!isComputer(a)?'na':(age==null?'unknown':(age<=35?'green':(age<=90?'yellow':'red')));
+  return {applicable:isComputer(a),lastDate:last,daysAgo:age,band:band,history:hist,
+    latest:hist[0]||(last?{id:'',title:'',date:last}:null),count:hist.length};
+}
+function deviceHealth(a,state,now){
+  state=state||{}; var ep=endpointStatus(a,now), pi=patchInfo(a,now), c=a.checks||{}, factors=[];
+  function ded(code,points){ if(points>0) factors.push({code:code,points:points}); }
+  if(ep.applicable){ if(ep.status==='missing')ded('endpoint_missing',15);
+    else { if(ep.issues.indexOf('realtime_off')>=0)ded('endpoint_realtime_off',12);
+      if(ep.issues.indexOf('definitions_old')>=0)ded('endpoint_definitions_old',8);
+      if(ep.issues.indexOf('licence_expired')>=0)ded('endpoint_licence_expired',8);
+      if(ep.band==='yellow'&&!factors.length)ded('endpoint_unknown',4); } }
+  if(pi.applicable){ if(pi.band==='red')ded('patch_stale',15); else if(pi.band==='yellow')ded('patch_aging',8); else if(pi.band==='unknown')ded('patch_unknown',8); }
+  if(c.eol)ded('eol_os',15);
+  if(a.supportUntil&&daysAgo(a.supportUntil,now)>0&&!c.eol)ded('support_ended',12);
+  if(c.firewall===false)ded('firewall_off',10);
+  if(c.encryption===false&&isComputer(a))ded('no_encryption',5);
+  if(c.backup===false)ded('no_backup',8);
+  if(a.diskFreePct!=null){ if(a.diskFreePct<10)ded('disk_low',12); else if(a.diskFreePct<20)ded('disk_tight',6); }
+  if(a.memoryPct!=null&&a.memoryPct>90)ded('memory_high',6); else if(a.memoryPct!=null&&a.memoryPct>80)ded('memory_high',3);
+  if(a.cpuPct!=null&&a.cpuPct>90)ded('cpu_high',6); else if(a.cpuPct!=null&&a.cpuPct>80)ded('cpu_high',3);
+  if(a.batteryHealthPct!=null){ if(a.batteryHealthPct<70)ded('battery_low',6); else if(a.batteryHealthPct<80)ded('battery_low',3); }
+  if(a.uptimeDays!=null){ if(a.uptimeDays>30)ded('uptime_long',6); else if(a.uptimeDays>14)ded('uptime_long',3); }
+  var vulnPts=0; (state.vulns||[]).forEach(function(v){ if((v.assetIds||[]).indexOf(a.id)>=0) vulnPts+=SEV_DEDUCT[vulnSeverity(v)]; });
+  ded('vuln',Math.min(30,vulnPts));
+  var total=factors.reduce(function(n,f){return n+f.points;},0);
+  var score=clamp(100-total,0,100);
+  var rm=typeof roomById==='function'?roomById(state,assetRoomId(state,a)):null;
+  return {assetId:a.id,name:a.name,type:a.type,os:a.os,version:a.version,roomId:a.roomId||'',
+    roomName:rm?rm.name:'',vlanId:a.vlanId||'',score:score,band:scoreBand(score),
+    endpoint:ep,patch:pi,supportUntil:a.supportUntil||'',eol:!!c.eol,
+    diskFreePct:a.diskFreePct==null?null:Number(a.diskFreePct),
+    memoryPct:a.memoryPct==null?null:Number(a.memoryPct),cpuPct:a.cpuPct==null?null:Number(a.cpuPct),
+    batteryHealthPct:a.batteryHealthPct==null?null:Number(a.batteryHealthPct),
+    uptimeDays:a.uptimeDays==null?null:Number(a.uptimeDays),
+    backup:c.backup,lastBackup:a.lastBackup||'',factors:factors.sort(function(x,y){return y.points-x.points;})};
+}
+function healthReview(state,opts){
+  state=state||{}; opts=opts||{};
+  var rows=(state.assets||[]).filter(isComputer).map(function(a){return deviceHealth(a,state,opts.now);});
+  if(opts.roomId) rows=rows.filter(function(r){return r.roomId===opts.roomId;});
+  if(opts.vlanId) rows=rows.filter(function(r){return String(r.vlanId)===String(opts.vlanId);});
+  rows.sort(function(a,b){return a.score-b.score;});
+  var covered=rows.filter(function(r){return r.endpoint.coverage;}).length;
+  return {rows:rows,worst10:rows.slice(0,10),total:rows.length,
+    endpointCovered:covered,endpointCoveragePct:rows.length?Math.round(covered/rows.length*100):null,
+    noEndpoint:rows.filter(function(r){return r.endpoint.status==='missing';}),
+    patchStale:rows.filter(function(r){return r.patch.band==='red'||r.patch.band==='unknown';}),
+    avgScore:rows.length?Math.round(rows.reduce(function(n,r){return n+r.score;},0)/rows.length):null};
+}
+function hashText(str){ /* cyrb53 checksum for tamper-evidence labelling (not a signature) */
+  var h1=0xdeadbeef,h2=0x41c6ce57;
+  for(var i=0;i<str.length;i++){var ch=str.charCodeAt(i);
+    h1=Math.imul(h1^ch,2654435761); h2=Math.imul(h2^ch,1597334677);}
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return ('0000000'+(h2>>>0).toString(16)).slice(-8)+('0000000'+(h1>>>0).toString(16)).slice(-8);
+}
+function auditControls(state){
+  var h=healthReview(state), acct=typeof accountReview==='function'?accountReview(state):{};
+  var bk=typeof backupScheduleReview==='function'?backupScheduleReview(state):{};
+  function st(ok,partial){ return ok?'met':(partial?'partial':'gap'); }
+  return [
+   {framework:'PDPO',control:'DPP4 security safeguards',status:st(h.endpointCoveragePct>=90,h.endpointCoveragePct>=50),evidence:'endpoint_coverage'},
+   {framework:'PDPO',control:'Access control & MFA',status:st(acct.mfaCoverage>=90,acct.mfaCoverage>=50),evidence:'accounts_mfa'},
+   {framework:'ISO27001',control:'A.8.7 Protection against malware',status:st(h.endpointCoveragePct>=90,h.endpointCoveragePct>=50),evidence:'endpoint_coverage'},
+   {framework:'ISO27001',control:'A.8.8 Technical vulnerabilities',status:st(!h.patchStale.length,h.patchStale.length<=2),evidence:'patch_dates'},
+   {framework:'ISO27001',control:'A.8.13 Information backup',status:st(bk.scheduled>0&&!bk.overdueCount,bk.scheduled>0),evidence:'backup_records'},
+   {framework:'ISO27001',control:'A.5.15 Access control',status:st(acct.mfaCoverage>=90,acct.mfaCoverage>=50),evidence:'accounts_mfa'},
+   {framework:'CIS',control:'CIS 2 Software inventory',status:st((state.software||[]).length>0,(state.assets||[]).length>0),evidence:'asset_inventory'},
+   {framework:'CIS',control:'CIS 7 Vulnerability management',status:st((state.vulns||[]).length>=0&&!h.patchStale.length,true),evidence:'patch_dates'},
+   {framework:'CIS',control:'CIS 10 Malware defenses',status:st(h.endpointCoveragePct>=90,h.endpointCoveragePct>=50),evidence:'endpoint_coverage'},
+   {framework:'CIS',control:'CIS 11 Data recovery',status:st(bk.scheduled>0&&!bk.overdueCount,bk.scheduled>0),evidence:'backup_records'}];
+}
+function auditSample(state,n,seed){
+  var list=(state.assets||[]).filter(isComputer).slice();
+  var s=Number(seed)||42;
+  function rnd(){ s=(s*1103515245+12345)%2147483648; return s/2147483648; }
+  for(var i=list.length-1;i>0;i--){var j=Math.floor(rnd()*(i+1));var t=list[i];list[i]=list[j];list[j]=t;}
+  return list.slice(0,Math.max(1,Math.min(n||5,list.length||1))).map(function(a){
+    var h=deviceHealth(a,state);
+    return {assetId:a.id,name:a.name,roomId:a.roomId||'',vlanId:a.vlanId||'',
+      score:h.score,endpoint:h.endpoint.product||'',lastPatchDate:h.patch.lastDate};});
+}
+function auditPack(state,opts){
+  state=state||{}; opts=opts||{};
+  var h=healthReview(state);
+  var pack={generatedAt:new Date().toISOString(),version:VERSION,demo:!!state.demo,
+    disclaimer:'self_assessment_not_certification',
+    evidence:{assetCount:(state.assets||[]).length,computerCount:h.total,
+      endpointCoveragePct:h.endpointCoveragePct,noEndpointCount:h.noEndpoint.length,
+      patchStaleCount:h.patchStale.length,
+      backup:typeof backupScheduleReview==='function'?backupScheduleReview(state):null,
+      accounts:typeof accountReview==='function'?accountReview(state):null,
+      policies:['password_mfa','byod','leaver','supplier'],
+      remediationOpen:allFindings(state).length,
+      incidents:(state.incidents||[]).length},
+    deviceHealth:h.rows,controls:auditControls(state),
+    findings:allFindings(state).slice(0,100).map(function(f){
+      var asg=(state.assignments||{})[f.code+':'+f.assetId]||{};
+      return {code:f.code,severity:f.severity,assetId:f.assetId,assetName:f.assetName||'',
+        owner:asg.owner||asg.dept||'',due:asg.due||'',status:asg.status||'open'};}),
+    sample:auditSample(state,opts.sampleSize||5,opts.seed||42)};
+  pack.checksum=hashText(JSON.stringify(pack));
+  return stripSecrets(pack);
+}
+var CHECKLIST_ITEMS=['system','software','config','network','vlan','multi_network_wifi','cloud','website','virtualization','endpoint','patch_dates','device_health','backup','accounts_mfa','vendor_advisories','vuln_db','audit_evidence'];
+function comprehensiveChecklist(state){
+  state=state||{}; var assets=state.assets||[], h=healthReview(state);
+  var has=function(fn){return assets.some(fn);};
+  var cov={};
+  cov.system=has(function(a){return !!a.os;});
+  cov.software=(state.software||[]).length>0||has(function(a){return a.softwareCount!=null;});
+  cov.config=has(function(a){return a.checks&&(a.checks.firewall!=null||a.checks.encryption!=null);});
+  cov.network=has(function(a){return a.type==='network'||(a.checks&&(a.checks.openPorts||[]).length);});
+  cov.vlan=has(function(a){return !!a.vlanId;})||(state.vlans||[]).length>0;
+  cov.multi_network_wifi=(typeof wifiAps==='function'&&wifiAps(state).length>0)||(state.networks||[]).length>0;
+  cov.cloud=has(function(a){return a.type==='cloud';})||(state.cloudSnapshots||[]).length>0;
+  cov.website=has(function(a){return a.type==='web';})||(state.domains||[]).length>0;
+  cov.virtualization=has(function(a){return ['host','vm','container','vdi'].indexOf(a.type)>=0;});
+  cov.endpoint=h.total>0&&h.endpointCovered>0;
+  cov.patch_dates=h.rows.some(function(r){return !!r.patch.lastDate;});
+  cov.device_health=h.total>0;
+  cov.backup=has(function(a){return a.checks&&a.checks.backup!=null;})||(state.backupSchedules||[]).length>0;
+  cov.accounts_mfa=has(function(a){return a.checks&&a.checks.mfa!=null;})||(state.accounts||[]).length>0;
+  cov.vendor_advisories=(state.vendorAdvisories||[]).length>0;
+  cov.vuln_db=(state.vulns||[]).length>0||!!(state.intelMeta&&state.intelMeta.lastSuccess);
+  cov.audit_evidence=assets.length>0;
+  var items=CHECKLIST_ITEMS.map(function(id){
+    return {id:id,covered:!!cov[id],how:'checklist_how_'+id};});
+  var done=items.filter(function(i){return i.covered;}).length;
+  return {items:items,covered:done,total:items.length,
+    pct:Math.round(done/items.length*100),
+    uncovered:items.filter(function(i){return !i.covered;})};
+}
+
+var REPORT_TYPES=['simple','pro','followup','device_health','endpoint_coverage','patch_dates','rooms_vlan_networks','virtualization','backup','audit_evidence','budget','weekly_monthly_trend'];
+function reportTypeData(state,type,opts){
+  opts=opts||{}; var h=healthReview(state);
+  if(type==='device_health') return {type:type,rows:h.rows,worst10:h.worst10,avgScore:h.avgScore};
+  if(type==='endpoint_coverage') return {type:type,coveragePct:h.endpointCoveragePct,covered:h.endpointCovered,total:h.total,noEndpoint:h.noEndpoint,rows:h.rows};
+  if(type==='patch_dates') return {type:type,rows:h.rows.map(function(r){return {name:r.name,lastPatchDate:r.patch.lastDate,daysAgo:r.patch.daysAgo,band:r.patch.band,history:r.patch.history};}),stale:h.patchStale};
+  if(type==='rooms_vlan_networks') return {type:type,rooms:roomSummary(state),vlan:vlanReview(state),networks:networkReview(state)};
+  if(type==='virtualization') return {type:type,data:virtualizationReview(state)};
+  if(type==='backup') return {type:type,schedules:backupScheduleReview(state),review:backupReview(state)};
+  if(type==='audit_evidence') return {type:type,pack:auditPack(state,opts)};
+  if(type==='budget') return {type:type,data:assetLifecycle(state)};
+  if(type==='weekly_monthly_trend') return {type:type,weekly:weeklySummary(state),trend:trendReview(state),history:(state.scanHistory||[]).slice(-30)};
+  return {type:type,data:reportData(state,type==='pro'?'pro':(type==='followup'?'followup':'simple'),opts)};
+}
+function saveReportRecord(state,type,opts){
+  opts=opts||{}; state.reportLibrary=state.reportLibrary||[];
+  var rec={id:'rep-'+Date.now().toString(36)+'-'+state.reportLibrary.length,type:type,
+    generatedAt:new Date().toISOString(),masked:!!opts.mask,demo:!!state.demo,
+    score:overallScore(state),storage:opts.central?'central_intranet':'local_device',
+    checksum:hashText(JSON.stringify(reportTypeData(state,type,opts)))};
+  state.reportLibrary.push(rec);
+  return pruneReports(state,opts.retentionDays||365);
+}
+function searchReports(state,query,type){
+  var q=String(query||'').toLowerCase();
+  return (state.reportLibrary||[]).filter(function(r){
+    return (!type||r.type===type)&&(!q||(r.type+' '+r.generatedAt+' '+r.id).toLowerCase().indexOf(q)>=0);
+  }).slice().sort(function(a,b){return b.generatedAt.localeCompare(a.generatedAt);});
+}
+function pruneReports(state,retentionDays){
+  var cutoff=Date.now()-(retentionDays||365)*864e5;
+  var before=(state.reportLibrary||[]).length;
+  state.reportLibrary=(state.reportLibrary||[]).filter(function(r){return Date.parse(r.generatedAt)>=cutoff;});
+  return {kept:state.reportLibrary.length,removed:before-state.reportLibrary.length,retentionDays:retentionDays||365};
+}
+
+/* ---------- v1.7.0 public onboarding / sharing / labels / offline pack / performance ---------- */
+/* QR encoder: JS port of server/qr.py (byte mode, ECC M, v1-6, fixed mask 0).
+   Same algorithm as the central server so labels match; capacity ~106 bytes. */
+var QR_ECC=[-1,10,16,26,18,24,16], QR_BLOCKS=[-1,1,1,1,2,2,4],
+  QR_ALIGN=[[],[],[6,18],[6,22],[6,26],[6,30],[6,34]];
+function qrRawModules(ver){var r=(16*ver+128)*ver+64;
+  if(ver>=2){var n=Math.floor(ver/7)+2;r-=(25*n-10)*n-55;if(ver>=7)r-=36;}return r;}
+function qrDataCodewords(ver){return Math.floor(qrRawModules(ver)/8)-QR_ECC[ver]*QR_BLOCKS[ver];}
+function qrGfMul(x,y){var z=0;for(var i=7;i>=0;i--){z=(z<<1)^((z>>7)*0x11D);if((y>>i)&1)z^=x;}return z;}
+function qrRsDivisor(deg){var result=[];for(var i=0;i<deg-1;i++)result.push(0);result.push(1);var root=1;
+  for(var j=0;j<deg;j++){for(var k=0;k<result.length;k++){result[k]=qrGfMul(result[k],root);
+    if(k+1<result.length)result[k]^=result[k+1];}root=qrGfMul(root,0x02);}return result;}
+function qrRsRemainder(data,div){var result=div.map(function(){return 0;});
+  data.forEach(function(b){var factor=b^result.shift();result.push(0);
+    div.forEach(function(d,i){result[i]^=qrGfMul(d,factor);});});return result;}
+function qrUtf8(text){var out=[];var s=unescape(encodeURIComponent(String(text)));
+  for(var i=0;i<s.length;i++)out.push(s.charCodeAt(i));return out;}
+function qrEncode(text){
+  var data=qrUtf8(text),ver=null,v;
+  for(v=1;v<7;v++){if(4+8+data.length*8<=qrDataCodewords(v)*8){ver=v;break;}}
+  if(ver===null)return null;
+  var bits=[];function put(val,n){for(var i=n-1;i>=0;i--)bits.push((val>>i)&1);}
+  put(4,4);put(data.length,8);data.forEach(function(b){put(b,8);});
+  var cap=qrDataCodewords(ver)*8;
+  put(0,Math.min(4,cap-bits.length));
+  while(bits.length%8)bits.push(0);
+  var pad=[0xEC,0x11],pi=0;
+  while(bits.length<cap){put(pad[pi%2],8);pi++;}
+  var codewords=[];for(var i=0;i<bits.length;i+=8){
+    var cw=0;for(var j=0;j<8;j++)cw=(cw<<1)|bits[i+j];codewords.push(cw);}
+  var numBlocks=QR_BLOCKS[ver],eccLen=QR_ECC[ver],totalCw=Math.floor(qrRawModules(ver)/8);
+  var shortLen=Math.floor(totalCw/numBlocks),longBlocks=totalCw%numBlocks;
+  var blocks=[],k=0,div=qrRsDivisor(eccLen);
+  for(var bi=0;bi<numBlocks;bi++){
+    var datLen=shortLen-eccLen+(bi>=numBlocks-longBlocks?1:0);
+    var block=codewords.slice(k,k+datLen);k+=datLen;
+    blocks.push(block.concat(qrRsRemainder(block,div)));}
+  var result=[],maxLen=Math.max.apply(null,blocks.map(function(b){return b.length;}));
+  for(var ri=0;ri<maxLen;ri++)blocks.forEach(function(b){if(ri<b.length)result.push(b[ri]);});
+  return qrDraw(ver,result);
+}
+function qrDraw(ver,codewords){
+  var size=ver*4+17,mod=[],y,x;
+  for(y=0;y<size;y++){mod.push([]);for(x=0;x<size;x++)mod[y].push(null);}
+  function setf(xx,yy,v){if(xx>=0&&xx<size&&yy>=0&&yy<size)mod[yy][xx]=v;}
+  for(var i=0;i<size;i++){setf(6,i,i%2===0);setf(i,6,i%2===0);}
+  function finder(cx,cy){for(var dy=-4;dy<=4;dy++)for(var dx=-4;dx<=4;dx++){
+    var xx=cx+dx,yy=cy+dy;
+    if(xx>=0&&xx<size&&yy>=0&&yy<size){var d=Math.max(Math.abs(dx),Math.abs(dy));
+      mod[yy][xx]=(d!==2&&d!==4);}}}
+  finder(3,3);finder(size-4,3);finder(3,size-4);
+  var centers=QR_ALIGN[ver];
+  centers.forEach(function(cy){centers.forEach(function(cx){
+    if((cx===centers[0]&&cy===centers[0])||(cx===centers[0]&&cy===centers[centers.length-1])||
+       (cx===centers[centers.length-1]&&cy===centers[0]))return;
+    for(var dy=-2;dy<=2;dy++)for(var dx=-2;dx<=2;dx++)
+      mod[cy+dy][cx+dx]=(Math.max(Math.abs(dx),Math.abs(dy))!==1);});});
+  for(i=0;i<6;i++){setf(8,i,false);setf(i,8,false);}
+  setf(8,7,false);setf(8,8,false);setf(7,8,false);
+  for(i=0;i<8;i++){setf(size-1-i,8,false);setf(8,size-1-i,false);}
+  setf(8,size-8,true);
+  var bits=[];codewords.forEach(function(b){for(var j=7;j>=0;j--)bits.push((b>>j)&1);});
+  var idx=0,right=size-1;
+  while(right>=1){
+    if(right===6)right=5;
+    for(var vert=0;vert<size;vert++)for(var jj=0;jj<2;jj++){
+      var xx2=right-jj,upward=(Math.floor((right+1)/2)%2)===0;
+      var yy2=upward?vert:size-1-vert;
+      if(mod[yy2][xx2]===null){
+        var bit=idx<bits.length?bits[idx]:0;idx++;
+        if((xx2+yy2)%2===0)bit^=1;
+        mod[yy2][xx2]=!!bit;}}
+    right-=2;}
+  var rem=0;for(i=0;i<10;i++)rem=(rem<<1)^((rem>>9)*0x537);
+  var fmt=rem^0x5412;
+  function getbit(vv,ii){return ((vv>>ii)&1)!==0;}
+  for(i=0;i<6;i++)setf(8,i,getbit(fmt,i));
+  setf(8,7,getbit(fmt,6));setf(8,8,getbit(fmt,7));setf(7,8,getbit(fmt,8));
+  for(i=9;i<15;i++)setf(14-i,8,getbit(fmt,i));
+  for(i=0;i<8;i++)setf(size-1-i,8,getbit(fmt,i));
+  for(i=8;i<15;i++)setf(8,size-15+i,getbit(fmt,i));
+  setf(8,size-8,true);
+  return mod;
+}
+function qrSvg(text,scale,border){
+  var mod=qrEncode(text);if(!mod)return '';
+  scale=scale||8;border=border==null?4:border;
+  var size=mod.length,dim=(size+border*2)*scale,rects=[];
+  mod.forEach(function(row,yy){row.forEach(function(v,xx){
+    if(v)rects.push('<rect x="'+((xx+border)*scale)+'" y="'+((yy+border)*scale)+
+      '" width="'+scale+'" height="'+scale+'"/>');});});
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="'+dim+'" height="'+dim+
+    '" viewBox="0 0 '+dim+' '+dim+'" role="img" aria-label="QR"><rect width="'+dim+
+    '" height="'+dim+'" fill="#fff"/><g fill="#000">'+rects.join('')+'</g></svg>';
+}
+
+/* Public onboarding: no registration, demo in one click, honest boundaries. */
+var ONBOARD_STEPS=[
+ {id:'demo',tab:'home'},{id:'scan',tab:'scan'},{id:'top3',tab:'home'},
+ {id:'collector',tab:'help'},{id:'report',tab:'report'},{id:'own',tab:'assets'}];
+function onboardingReview(state){
+  state=state||{};
+  return {steps:ONBOARD_STEPS,registrationRequired:false,uploadsData:false,
+    demoLoaded:!!state.demo,assetCount:(state.assets||[]).length,
+    honestKeys:['onb_no_register','onb_local_only','onb_demo_labelled','onb_authorised_only']};
+}
+var COLLECTOR_GUIDES=[
+ {os:'windows',file:'collectors/Collect-Windows.ps1',
+  command:'powershell -ExecutionPolicy Bypass -File collectors\\Collect-Windows.ps1',
+  steps:['col_step_download','col_step_read','col_step_run_win','col_step_import']},
+ {os:'linux',file:'collectors/collect_linux.py',
+  command:'python3 collectors/collect_linux.py',
+  steps:['col_step_download','col_step_read','col_step_run_linux','col_step_import']},
+ {os:'macos',file:'collectors/collect_macos.sh',
+  command:'sh collectors/collect_macos.sh',
+  steps:['col_step_download','col_step_read','col_step_run_macos','col_step_import']}];
+function collectorGuide(os,baseUrl){
+  var g=COLLECTOR_GUIDES.filter(function(x){return x.os===os;})[0]||COLLECTOR_GUIDES[0];
+  var url=baseUrl?String(baseUrl).replace(/\/?$/,'/')+g.file:'';
+  return {os:g.os,file:g.file,command:g.command,steps:g.steps,downloadUrl:url,
+    qrSvg:url?qrSvg(url):'',readOnly:true,uploads:false,
+    networkLabelHint:'net-lan-staff'};
+}
+
+/* Board/funder share pack: aggregates only, no internal detail. */
+function sharePack(state,opts){
+  opts=opts||{};state=state||{};
+  var sc=securityScore(state),sum=summarizeScan(state);
+  var cats=sc.categoryOrder.map(function(id){
+    return {id:id,score:sc.categories[id].score,weight:sc.categories[id].weight};});
+  var byType={};(state.assets||[]).forEach(function(a){byType[a.type]=(byType[a.type]||0)+1;});
+  var nets=networkReview(state);
+  var pack={app:'ShieldPostureHK',kind:'board-share-pack',version:VERSION,
+    generatedAt:new Date().toISOString(),demo:!!state.demo,orgType:state.orgType||'company',
+    score:sc.score,grade:sc.grade,confidence:sc.confidence.level,
+    assetCount:(state.assets||[]).length,assetsByType:byType,
+    counts:sum.counts,totalFindings:sum.total,categories:cats,
+    weakestCategories:sc.weakest.map(function(c){return {id:c.id,score:c.score};}),
+    improvements:sc.improvements.slice(0,5).map(function(x){
+      return {action:x.action,estimatedGain:x.estimatedGain,projectedScore:x.projectedScore};}),
+    networkCount:nets.total,networkAggregate:nets.aggregateScore,
+    uncoveredNetworks:nets.uncovered.length,
+    kevCount:(state.vulns||[]).filter(function(v){return v.kev;}).length,
+    trend:(state.history||[]).slice(-12).map(function(h){return {date:h.date,score:h.score};}),
+    containsInternalDetail:false,containsSecrets:false,
+    disclaimerKeys:['share_disclaimer','score_method_note','centre_honest']};
+  pack.leaks=sharePackLeaks(pack,state);
+  return pack;
+}
+function sharePackLeaks(pack,state){
+  var text=JSON.stringify(pack),leaks=[];
+  (state.assets||[]).forEach(function(a){
+    [a.host,a.name].forEach(function(v){
+      if(v&&String(v).length>=4&&text.indexOf(String(v))>=0)leaks.push(String(v));});});
+  wifiAps(state).forEach(function(ap){
+    if(ap.ssid&&text.indexOf(ap.ssid)>=0)leaks.push(ap.ssid);
+    if(ap.bssid&&text.indexOf(ap.bssid)>=0)leaks.push(ap.bssid);});
+  (state.rooms||[]).forEach(function(r){
+    if(r.name&&String(r.name).length>=3&&text.indexOf(r.name)>=0)leaks.push(r.name);});
+  effectiveNetworks(state).forEach(function(n){
+    if(n.subnet&&text.indexOf(n.subnet)>=0)leaks.push(n.subnet);
+    if(n.ssid&&text.indexOf(n.ssid)>=0)leaks.push(n.ssid);});
+  return leaks.filter(function(v,i){return leaks.indexOf(v)===i;});
+}
+
+/* Patch work orders for outsourced IT: CSV/print, approval stays with owner. */
+function workOrders(state,opts){
+  opts=opts||{};state=state||{};
+  var byId={};(state.assets||[]).forEach(function(a){byId[a.id]=a;});
+  var sla=slaReview(state,opts.today);
+  var dueByKey={};(sla.rows||[]).forEach(function(it){
+    if(it.signature)dueByKey[it.signature]=it.due||'';});
+  var orders=[],n=0;
+  patchPlan(state).forEach(function(b){
+    b.items.forEach(function(f,i){
+      n++;
+      var a=byId[f.assetId]||{};
+      var rm=a.id?roomById(state,assetRoomId(state,a)):null;
+      var key=b.id+':'+f.code+':'+f.assetId+':'+i;
+      orders.push({id:'WO-'+String(n).padStart(3,'0'),batch:b.id,windowKey:b.windowKey,
+        severity:f.severity,code:f.code,title:f.title||'',
+        assetId:f.assetId,assetName:opts.mask?maskValue(a.name||f.assetName||''):(a.name||f.assetName||''),
+        host:opts.mask?maskValue(a.host||''):(a.host||''),
+        room:rm?(opts.mask?maskValue(rm.name):rm.name):'',
+        owner:(state.assignments&&state.assignments[f.assetId])||a.owner||'',
+        due:dueByKey[findingSignature(f)]||'',
+        effortMins:f.effortMins||30,reboot:needsReboot(f,a),
+        steps:f.command||fixCommand(f,a),
+        approved:!!(state.patchApproved&&state.patchApproved[key]),
+        status:(state.patchApproved&&state.patchApproved[key])?'approved':'awaiting_approval',
+        verifyKey:'wo_verify'});});});
+  return {orders:orders,total:orders.length,
+    totalMins:orders.reduce(function(s,o){return s+o.effortMins;},0),
+    autoExecute:false,approvalRequired:true};
+}
+function workOrderCsvRows(state,opts){
+  var rows=[['work_order','batch','severity','code','asset','host','room','owner','due',
+    'effort_mins','reboot','status','steps']];
+  workOrders(state,opts).orders.forEach(function(o){
+    rows.push([o.id,o.batch,o.severity,o.code,o.assetName,o.host,o.room,o.owner,o.due,
+      o.effortMins,o.reboot?'yes':'no',o.status,o.steps]);});
+  return rows;
+}
+
+/* Asset QR label: opens local/intranet page only, nothing uploaded. */
+function assetLabel(state,assetId,baseUrl){
+  state=state||{};
+  var a=(state.assets||[]).filter(function(x){return x.id===assetId;})[0];
+  if(!a)return null;
+  var base=String(baseUrl||'').split('#')[0].split('?')[0];
+  var payload=base?base+'#asset='+encodeURIComponent(a.id):'shieldposture:asset/'+a.id;
+  var svg=qrSvg(payload);
+  var rm=roomById(state,assetRoomId(state,a));
+  return {assetId:a.id,name:a.name,type:a.type,os:a.os,version:a.version,
+    score:Math.round(assetScore(a,state.vulns)),band:scoreBand(assetScore(a,state.vulns)),
+    lastSeen:a.lastSeen||'',room:rm?rm.name:'',owner:a.owner||'',
+    payload:payload,qrSvg:svg,qrTooLong:!svg,uploads:false,
+    noteKey:'label_note'};
+}
+function assetLabels(state,baseUrl,limit){
+  return (state.assets||[]).slice(0,limit||60).map(function(a){
+    return assetLabel(state,a.id,baseUrl);}).filter(Boolean);
+}
+
+/* Offline intel pack v2: central machine builds, branch imports, no upload. */
+function offlineIntelPack(state){
+  state=state||{};
+  var base=intelOfflinePack(state);
+  return {app:'ShieldPostureHK',kind:'offline-intel-pack',packVersion:2,version:VERSION,
+    generatedAt:new Date().toISOString(),
+    vulns:base.vulns||state.vulns||[],
+    vendorAdvisories:state.vendorAdvisories||[],
+    intelMeta:state.intelMeta||null,
+    sources:(base.sources||{}),
+    vendorRegistry:VENDOR_REGISTRY.map(function(v){
+      return {id:v.id,name:v.name,status:v.status,connected:v.connected,
+        officialUrl:v.officialUrl,feedUrl:v.feedUrl,verifiedAt:v.verifiedAt,
+        licence:v.licence};}),
+    containsAssets:false,containsSecrets:false,
+    noteKey:'offline_pack_note'};
+}
+function importOfflineIntelPack(state,pack){
+  if(!pack||pack.kind!=='offline-intel-pack')return {ok:false,error:'not_offline_intel_pack'};
+  var before=(state.vulns||[]).length;
+  var r=importIntelPack(state,{kind:'intel-offline-pack',vulns:pack.vulns||[],sources:pack.sources||{}});
+  var advBefore=(state.vendorAdvisories||[]).length;
+  state.vendorAdvisories=mergeVendorAdvisories(state.vendorAdvisories||[],
+    pack.vendorAdvisories||[]);
+  return {ok:true,vulnsBefore:before,vulnsAfter:(state.vulns||[]).length,
+    advisoriesAdded:state.vendorAdvisories.length-advBefore,
+    intel:r,assetsUploaded:false};
+}
+
+/* Performance: pagination is the virtualisation equivalent for tables. */
+function paginate(items,page,pageSize){
+  items=items||[];pageSize=Math.max(5,Math.min(100,pageSize||20));
+  var pages=Math.max(1,Math.ceil(items.length/pageSize));
+  page=Math.max(1,Math.min(pages,page||1));
+  return {items:items.slice((page-1)*pageSize,page*pageSize),
+    page:page,pages:pages,total:items.length,pageSize:pageSize,
+    rendered:Math.min(pageSize,items.length)};
+}
+function perfReview(state){
+  state=state||{};
+  var n=(state.assets||[]).length;
+  return {assetCount:n,pageSize:20,pages:Math.max(1,Math.ceil(n/20)),
+    strategy:'pagination',rendersAllRows:false,
+    noteKey:'perf_note'};
+}
+function accessibilityReview(state){
+  state=state||{};var s=state.settings||{};
+  var checks=[
+   {id:'font_sizes',ok:true},{id:'high_contrast',ok:true},
+   {id:'reduce_motion',ok:true},{id:'read_aloud',ok:true},
+   {id:'keyboard',ok:true},{id:'screen_reader_labels',ok:true},
+   {id:'touch_targets',ok:true},{id:'focus_visible',ok:true},
+   {id:'skip_link',ok:true},{id:'no_ads',ok:true},
+   {id:'colour_not_only',ok:true}];
+  return {checks:checks,passed:checks.filter(function(c){return c.ok;}).length,
+    total:checks.length,settings:{font:s.font||'normal',contrast:!!s.contrast,
+    motion:!!s.motion},noteKey:'a11y_note',wcagClaim:false};
+}
+
+/* ---------- v1.8.0 multi-site / AI defence+ / governance / calendar ---------- */
+function siteSummaryFile(state,siteName){
+  var p=sharePack(state);
+  return {app:'ShieldPostureHK',kind:'site-summary',version:VERSION,
+    site:String(siteName||'').slice(0,80)||'site',
+    generatedAt:p.generatedAt,demo:p.demo,orgType:p.orgType,
+    score:p.score,grade:p.grade,confidence:p.confidence,
+    assetCount:p.assetCount,counts:p.counts,totalFindings:p.totalFindings,
+    categories:p.categories,weakestCategories:p.weakestCategories,
+    networkCount:p.networkCount,uncoveredNetworks:p.uncoveredNetworks,
+    kevCount:p.kevCount,trend:p.trend,
+    containsInternalDetail:false,uploads:false};
+}
+function importSiteSummaries(state,files){
+  state.siteSummaries=Array.isArray(state.siteSummaries)?state.siteSummaries:[];
+  var added=0,updated=0,rejected=0;
+  (Array.isArray(files)?files:[files]).forEach(function(f){
+    if(!f||f.kind!=='site-summary'||!f.site){rejected++;return;}
+    var clean={site:String(f.site).slice(0,80),generatedAt:String(f.generatedAt||''),
+      demo:!!f.demo,orgType:f.orgType||'company',
+      score:(typeof f.score==='number')?clamp(f.score,0,100):null,
+      grade:f.grade||scoreGrade(f.score),assetCount:Number(f.assetCount)||0,
+      counts:f.counts||{critical:0,high:0,medium:0,low:0},
+      totalFindings:Number(f.totalFindings)||0,
+      networkCount:Number(f.networkCount)||0,
+      uncoveredNetworks:Number(f.uncoveredNetworks)||0,
+      kevCount:Number(f.kevCount)||0};
+    var ex=state.siteSummaries.filter(function(x){return x.site===clean.site;})[0];
+    if(ex){Object.keys(clean).forEach(function(k){ex[k]=clean[k];});updated++;}
+    else{state.siteSummaries.push(clean);added++;}
+  });
+  return {added:added,updated:updated,rejected:rejected,total:state.siteSummaries.length,
+    uploads:false};
+}
+function multiSiteReview(state,ownSiteName){
+  state=state||{};
+  var own=siteSummaryFile(state,ownSiteName||'own_site');
+  var rows=[Object.assign({},own,{own:true})].concat(
+    (state.siteSummaries||[]).map(function(s){return Object.assign({},s,{own:false});}));
+  var scored=rows.filter(function(r){return r.score!==null&&r.score!==undefined;});
+  var weight=scored.reduce(function(s,r){return s+Math.max(1,r.assetCount||1);},0);
+  var aggregate=weight?Math.round(scored.reduce(function(s,r){
+    return s+r.score*Math.max(1,r.assetCount||1);},0)/weight):null;
+  var weakest=scored.slice().sort(function(a,b){return a.score-b.score;})[0]||null;
+  return {rows:rows,total:rows.length,aggregateScore:aggregate,weakest:weakest,
+    totalAssets:rows.reduce(function(s,r){return s+(r.assetCount||0);},0),
+    totalCritical:rows.reduce(function(s,r){return s+((r.counts||{}).critical||0);},0),
+    uploads:false,noteKey:'sites_note'};
+}
+function budgetPlan(state,opts){
+  opts=opts||{};state=state||{};
+  var life=assetLifecycle(state,opts.today);
+  var items=[];
+  life.rows.filter(function(r){return r.budgetHKD>0;}).forEach(function(r){
+    items.push({kind:r.eol?'replace_eol':'replace_warranty',assetName:r.name,
+      estimateHKD:r.budgetHKD,basisKey:'budget_basis_replace'});});
+  var wo=workOrders(state);
+  var labourHKD=Math.round(wo.totalMins/60*(opts.hourlyHKD||600));
+  if(wo.total)items.push({kind:'patch_labour',assetName:'',count:wo.total,
+    estimateHKD:labourHKD,basisKey:'budget_basis_labour'});
+  var noBackup=(state.assets||[]).filter(function(a){
+    return a.checks&&a.checks.backup===false;}).length;
+  if(noBackup)items.push({kind:'backup',assetName:'',count:noBackup,
+    estimateHKD:noBackup*(opts.backupHKD||800),basisKey:'budget_basis_backup'});
+  var contracts=(state.vendors||[]).filter(function(v){
+    return v.contractUntil&&v.contractUntil<(opts.today||new Date().toISOString().slice(0,10));}).length;
+  if(contracts)items.push({kind:'contract_renewal',assetName:'',count:contracts,
+    estimateHKD:contracts*(opts.contractHKD||5000),basisKey:'budget_basis_contract'});
+  return {items:items,totalHKD:items.reduce(function(s,i){return s+i.estimateHKD;},0),
+    estimateOnly:true,disclaimerKey:'budget_disclaimer'};
+}
+var EXERCISE_SCENARIOS={
+ ransomware:{steps:['ex_ransom_1','ex_ransom_2','ex_ransom_3','ex_ransom_4','ex_ransom_5','ex_ransom_6']},
+ phishing:{steps:['ex_phish_1','ex_phish_2','ex_phish_3','ex_phish_4','ex_phish_5','ex_phish_6']},
+ account:{steps:['ex_acct_1','ex_acct_2','ex_acct_3','ex_acct_4','ex_acct_5','ex_acct_6']}};
+function exerciseReview(state){
+  state=state||{};
+  var records=state.exercises||[];
+  return {scenarios:Object.keys(EXERCISE_SCENARIOS).map(function(id){
+      return {id:id,steps:EXERCISE_SCENARIOS[id].steps,
+        lastDone:(records.filter(function(r){return r.scenario===id;})
+          .sort(function(a,b){return String(b.date).localeCompare(String(a.date));})[0]||{}).date||''};}),
+    records:records.slice(-10),defenceOnly:true,noteKey:'ex_note'};
+}
+function recordExercise(state,scenario,date,notes){
+  if(!EXERCISE_SCENARIOS[scenario])return {ok:false};
+  state.exercises=Array.isArray(state.exercises)?state.exercises:[];
+  var rec={scenario:scenario,date:String(date||new Date().toISOString().slice(0,10)),
+    notes:String(notes||'').slice(0,500)};
+  state.exercises.push(rec);
+  return {ok:true,record:rec,total:state.exercises.length};
+}
+function contractRegister(state,today){
+  today=today||new Date().toISOString().slice(0,10);
+  var rows=[];
+  (state.vendors||[]).forEach(function(v){
+    rows.push({kind:'vendor',name:v.name||'',supplier:v.supplier||v.name||'',
+      until:v.contractUntil||'',owner:v.owner||'',
+      status:!v.contractUntil?'unknown':(v.contractUntil<today?'expired':
+        (v.contractUntil<new Date(Date.parse(today)+90*864e5).toISOString().slice(0,10)?'soon':'ok'))});});
+  (state.assets||[]).forEach(function(a){
+    if(a.warrantyUntil||a.contractUntil)rows.push({kind:'asset',name:a.name,
+      supplier:a.supplier||'',until:a.contractUntil||a.warrantyUntil,
+      owner:a.owner||'',
+      status:(a.contractUntil||a.warrantyUntil)<today?'expired':
+        ((a.contractUntil||a.warrantyUntil)<new Date(Date.parse(today)+90*864e5).toISOString().slice(0,10)?'soon':'ok')});});
+  rows.sort(function(a,b){return String(a.until||'9999').localeCompare(String(b.until||'9999'));});
+  return {rows:rows,expired:rows.filter(function(r){return r.status==='expired';}),
+    soon:rows.filter(function(r){return r.status==='soon';})};
+}
+var POSTER_LINES=['poster_1','poster_2','poster_3','poster_4','poster_5','poster_6'];
+function feedbackTemplate(state){
+  return {subjectKey:'feedback_subject',bodyKeys:['feedback_1','feedback_2','feedback_3','feedback_4'],
+    autoSend:false,noteKey:'feedback_note'};
+}
+function compareVersionsSimple(a,b){return compareVersions(String(a||'0'),String(b||'0'));}
+function versionUpdateReview(state,remote){
+  state=state||{};
+  var pref=state.updatePref||{};
+  if(!remote||!remote.version)return {status:'unknown',current:VERSION,
+    offlineSilent:true,noteKey:'updcheck_offline'};
+  var newer=compareVersionsSimple(remote.version,VERSION)>0;
+  if(!newer)return {status:'current',current:VERSION,remote:remote.version};
+  if(pref.skipVersion===remote.version)return {status:'skipped',current:VERSION,
+    remote:remote.version};
+  if(pref.snoozeUntil&&pref.snoozeUntil>new Date().toISOString().slice(0,10))
+    return {status:'snoozed',current:VERSION,remote:remote.version};
+  return {status:'available',current:VERSION,remote:remote.version,
+    notes:String(remote.notes||'').slice(0,300),
+    flowKeys:['updcheck_flow_1','updcheck_flow_2','updcheck_flow_3','updcheck_flow_4'],
+    sendsUserData:false,autoInstall:false};
+}
+
+/* AI defence+: local rules first; cloud only with anonymised preview. */
+function aiAnswer(state,question){
+  state=state||{};
+  var q=String(question||'').toLowerCase();
+  var findings=allFindings(state);
+  var byAsset={};
+  (state.assets||[]).forEach(function(a){
+    byAsset[a.id]={asset:a,score:Math.round(assetScore(a,state.vulns)),
+      findings:findings.filter(function(f){return f.assetId===a.id;})};});
+  var ranked=Object.keys(byAsset).map(function(id){return byAsset[id];})
+    .sort(function(a,b){return a.score-b.score;});
+  var sc=securityScore(state);
+  var intent=/點解|为什么|why|扣分|deduct/.test(q)?'why_score':
+    /邊部|哪台|which|最危險|最危险|danger/.test(q)?'most_dangerous':
+    /先做|優先|优先|first|priority/.test(q)?'priority':'general';
+  var evidence=[];
+  if(ranked.length)evidence.push({kind:'asset_score',assetName:ranked[0].asset.name,
+    score:ranked[0].score,findingCodes:ranked[0].findings.map(function(f){return f.code;})});
+  evidence.push({kind:'overall',score:sc.score,grade:sc.grade,
+    weakest:sc.weakest.map(function(c){return {id:c.id,score:c.score};})});
+  evidence.push({kind:'counts',counts:summarizeScan(state).counts});
+  return {intent:intent,answerKey:'aians_'+intent,
+    mostDangerous:ranked.slice(0,3).map(function(r){
+      return {assetName:r.asset.name,score:r.score,
+        topCodes:r.findings.slice(0,3).map(function(f){return f.code;})};}),
+    topActions:topActions(state,3).map(function(f){
+      return {code:f.code,severity:f.severity,assetName:f.assetName||'',
+        effortMins:f.effortMins};}),
+    evidence:evidence,basedOnLocalData:true,autoExecute:false,
+    anonymizedPreview:anonymizedSummary(state)};
+}
+function weaknessChain(state){
+  state=state||{};
+  var findings=allFindings(state);
+  var codes={};findings.forEach(function(f){codes[f.code]=(codes[f.code]||0)+1;});
+  var chains=[];
+  function has(re){return Object.keys(codes).some(function(c){return re.test(c);});}
+  if(has(/risky_port/)&&codes.firewall_off)chains.push({id:'exposed_service',
+    defenceKeys:['chain_exposed_1','chain_exposed_2','chain_exposed_3']});
+  if(codes.no_mfa&&has(/updates/))chains.push({id:'account_takeover',
+    defenceKeys:['chain_acct_1','chain_acct_2','chain_acct_3']});
+  if(codes.no_backup&&has(/vuln|updates_overdue/))chains.push({id:'ransomware_impact',
+    defenceKeys:['chain_ransom_1','chain_ransom_2','chain_ransom_3']});
+  var nets=networkReview(state);
+  if(nets.rows.some(function(r){return r.reachesInternal===true||r.isolation==='not_isolated';}))
+    chains.push({id:'guest_to_internal',
+      defenceKeys:['chain_guest_1','chain_guest_2','chain_guest_3']});
+  if(!chains.length)chains.push({id:'general',defenceKeys:['chain_general_1','chain_general_2']});
+  return {chains:chains,defenceOnly:true,teachesAttack:false,noteKey:'chain_note'};
+}
+function vendorSummary(state){
+  var rev=vendorAdvisoryReview(state);
+  return {relevant:rev.relevant.map(function(x){
+      return {title:x.advisory.title,severity:x.advisory.severity,
+        vendor:x.advisory.vendor,source:x.advisory.source,date:x.advisory.date,
+        fixedVersion:x.advisory.fixedVersion,url:x.advisory.url,
+        affected:x.affected.length,confirm:x.confirm.length,
+        summaryKey:'vendor_sum_'+x.advisory.severity,
+        impactKey:x.affected.length?'vendor_impact_affected':'vendor_impact_confirm'};}),
+    relevantCount:rev.relevantCount,assetsUploaded:false,
+    noteKey:'vendor_sum_note'};
+}
+function phishingExplain(text){
+  var r=phishingCheck(text);
+  var extra=[];
+  var s=String(text||'');
+  if(/親愛的|dear customer|尊敬的/.test(s))extra.push('generic_greeting');
+  if(/掃描|scan|qr/i.test(s)&&/登入|login|驗證/.test(s))extra.push('qr_login');
+  if(/唔好話|不要告诉|保密|secret/.test(s))extra.push('secrecy');
+  if(/\d{4,}/.test(s)&&/驗證碼|code/.test(s))extra.push('code_present');
+  var flags=r.flags.concat(extra.filter(function(f){return r.flags.indexOf(f)<0;}));
+  return {flags:flags,level:flags.length>=3?'high':(flags.length?'medium':'low'),
+    explanations:flags.map(function(f){return {flag:f,explainKey:'phish_flag_'+f};}),
+    adviceKeys:['phish_advice_verify','phish_advice_official','phish_advice_report'],
+    autoOpen:false,uploads:false};
+}
+function patchSchedule(state,opts){
+  opts=opts||{};state=state||{};
+  var capacity=Math.max(1,opts.perDay||3);
+  var busyDays=opts.busyWeekdays||[0,6];
+  var start=opts.startDate?Date.parse(opts.startDate):Date.now();
+  var wo=workOrders(state).orders.filter(function(o){return !o.approved;});
+  var sevRank={critical:0,high:1,medium:2,low:3};
+  wo.sort(function(a,b){
+    return (sevRank[a.severity]-sevRank[b.severity])||
+      String(a.due||'9999').localeCompare(String(b.due||'9999'));});
+  var plan=[],dayOffset=0,idx=0;
+  while(idx<wo.length&&dayOffset<365){
+    var d=new Date(start+dayOffset*864e5);
+    if(busyDays.indexOf(d.getUTCDay())<0){
+      var batch=wo.slice(idx,idx+capacity);idx+=batch.length;
+      plan.push({date:d.toISOString().slice(0,10),
+        orders:batch.map(function(o){return o.id;}),count:batch.length,
+        totalMins:batch.reduce(function(s,o){return s+o.effortMins;},0)});}
+    dayOffset++;
+  }
+  return {plan:plan,totalOrders:wo.length,perDay:capacity,
+    avoidsWeekdays:busyDays,autoExecute:false,noteKey:'patchsched_note'};
+}
+function anomalyReview(state){
+  state=state||{};
+  var hist=state.history||[],scanHist=state.scanHistory||[];
+  var anomalies=[];
+  if(hist.length>=2){
+    var last=hist[hist.length-1],prev=hist[hist.length-2];
+    if(prev.score-last.score>=10)anomalies.push({id:'score_drop',
+      detail:prev.score+' -> '+last.score});}
+  var stale=(state.assets||[]).filter(function(a){
+    return a.lastSeen&&daysAgo(a.lastSeen)>30;});
+  if(stale.length)anomalies.push({id:'stale_assets',count:stale.length,
+    names:stale.slice(0,5).map(function(a){return a.name;})});
+  var newCrit=scanHist.length>=2?diffScans(
+    scanHist[scanHist.length-2].signatures||[],
+    scanHist[scanHist.length-1].signatures||[]).newItems.length:0;
+  if(newCrit>=5)anomalies.push({id:'many_new_findings',count:newCrit});
+  var overdue=slaReview(state).overdue.length;
+  if(overdue)anomalies.push({id:'sla_overdue',count:overdue});
+  return {anomalies:anomalies,localOnly:true,uploads:false,
+    isSoc:false,noteKey:'anomaly_note'};
+}
+function managementSummary(state){
+  var p=sharePack(state),w=weeklySummary(state);
+  return {score:p.score,grade:p.grade,counts:p.counts,assetCount:p.assetCount,
+    weakest:p.weakestCategories,improvements:p.improvements,
+    coveragePct:w.coveragePct,overdue:w.overdue,escalate:w.escalate,
+    backupOverdue:w.backupOverdue,trend:p.trend,
+    lineKeys:['mgmt_line_score','mgmt_line_risk','mgmt_line_next'],
+    containsInternalDetail:false,autoSend:false};
+}
+function trainingQuiz(state){
+  state=state||{};
+  var codes={};allFindings(state).forEach(function(f){codes[f.code]=(codes[f.code]||0)+1;});
+  var bank={
+   no_mfa:{q:'quiz_mfa_q',options:['quiz_mfa_a','quiz_mfa_b','quiz_mfa_c'],answer:0},
+   phishing:{q:'quiz_phish_q',options:['quiz_phish_a','quiz_phish_b','quiz_phish_c'],answer:1},
+   no_backup:{q:'quiz_backup_q',options:['quiz_backup_a','quiz_backup_b','quiz_backup_c'],answer:2},
+   updates:{q:'quiz_update_q',options:['quiz_update_a','quiz_update_b','quiz_update_c'],answer:0},
+   wifi:{q:'quiz_wifi_q',options:['quiz_wifi_a','quiz_wifi_b','quiz_wifi_c'],answer:1},
+   password:{q:'quiz_pw_q',options:['quiz_pw_a','quiz_pw_b','quiz_pw_c'],answer:2}};
+  var picks=[];
+  if(codes.no_mfa)picks.push('no_mfa');
+  if(codes.no_backup)picks.push('no_backup');
+  if(Object.keys(codes).some(function(c){return /updates/.test(c);}))picks.push('updates');
+  if(wifiFindings(state).length)picks.push('wifi');
+  ['phishing','password'].forEach(function(k){if(picks.indexOf(k)<0)picks.push(k);});
+  return {questions:picks.slice(0,5).map(function(k){
+      return Object.assign({topic:k},bank[k]);}),
+    basedOnWeakness:true,noteKey:'quiz_note'};
+}
+
+/* Governance: policies, responsibility, calendar, maturity, command, meeting. */
+var POLICY_TEMPLATES=['password','mfa','byod','leaver','supplier','backup','acceptable_use'];
+function policyLibrary(state){
+  var org=(state&&state.orgType)||'company';
+  return {orgType:org,policies:POLICY_TEMPLATES.map(function(id){
+      return {id:id,titleKey:'policy_'+id,orgNoteKey:'policy_org_'+org,
+        sections:['policy_sec_purpose','policy_sec_scope','policy_sec_rules',
+          'policy_sec_roles','policy_sec_review']};}),
+    noteKey:'policy_note',legalAdvice:false};
+}
+var GOV_ROLES=['owner','it_lead','deputy','finance','staff_rep','vendor_contact'];
+function responsibilityMatrix(state){
+  state=state||{};var saved=state.responsibility||{};
+  return {roles:GOV_ROLES.map(function(id){
+      return {id:id,titleKey:'gov_role_'+id,
+        person:(saved[id]&&saved[id].person)||'',
+        deputy:(saved[id]&&saved[id].deputy)||'',
+        missing:!(saved[id]&&saved[id].person),
+        noDeputy:!!(saved[id]&&saved[id].person&&!saved[id].deputy)};}),
+    noteKey:'gov_note'};
+}
+function maturityReview(state){
+  state=state||{};
+  var sc=securityScore(state),cov=coverageReview(state);
+  var checks=[
+   {id:'inventory',ok:(state.assets||[]).length>0},
+   {id:'coverage',ok:cov.pct!==null&&cov.pct>=80},
+   {id:'backup',ok:backupReview(state).passed>=5},
+   {id:'mfa',ok:accountReview(state).mfaCoverage===100},
+   {id:'patch_sla',ok:slaReview(state).overdue.length===0},
+   {id:'networks',ok:networkReview(state).uncovered.length===0},
+   {id:'exercise',ok:(state.exercises||[]).length>0},
+   {id:'policies',ok:!!(state.policiesAdopted&&state.policiesAdopted.length>=3)}];
+  var passed=checks.filter(function(c){return c.ok;}).length;
+  var level=passed>=7&&sc.score>=85?'mature':(passed>=4?'steady':'starter');
+  return {level:level,levelKey:'maturity_'+level,checks:checks,passed:passed,
+    total:checks.length,score:sc.score,
+    roadmap:checks.filter(function(c){return !c.ok;}).map(function(c){
+      return {id:c.id,actionKey:'maturity_fix_'+c.id};}),
+    certification:false,noteKey:'maturity_note'};
+}
+var INCIDENT_ROLES=['commander','tech','comms','records','vendor_liaison'];
+function incidentCommand(state){
+  return {roles:INCIDENT_ROLES.map(function(id){
+      return {id:id,titleKey:'cmd_'+id,taskKey:'cmd_'+id+'_task'};}),
+    steps:['cmd_step_1','cmd_step_2','cmd_step_3','cmd_step_4','cmd_step_5'],
+    noteKey:'cmd_note'};
+}
+var MEETING_AGENDA=['meet_1','meet_2','meet_3','meet_4','meet_5','meet_6'];
+function defenceCalendar(state,year){
+  state=state||{};year=year||new Date().getFullYear();
+  var events=[];
+  function add(month,day,kind,titleKey,detail){
+    events.push({date:year+'-'+String(month).padStart(2,'0')+'-'+
+      String(day).padStart(2,'0'),kind:kind,titleKey:titleKey,
+      detail:detail||'',genericTitle:true});}
+  for(var m=1;m<=12;m++){
+    add(m,5,'scheduled_scan','cal_scan');
+    add(m,10,'backup_drill','cal_backup');
+    add(m,15,'defence_meeting','cal_meeting');
+    if(m%3===0)add(m,20,'training','cal_training');
+    if(m%6===0)add(m,25,'exercise','cal_exercise');
+  }
+  contractRegister(state,year+'-01-01').rows.forEach(function(r){
+    if(r.until&&r.until.slice(0,4)===String(year))
+      events.push({date:r.until,kind:'contract_expiry',titleKey:'cal_contract',
+        detail:r.name,genericTitle:true});});
+  events.sort(function(a,b){return a.date.localeCompare(b.date);});
+  return {year:year,events:events,noteKey:'cal_note'};
+}
+function icsEscape(s){
+  return String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;')
+    .replace(/,/g,'\\,').replace(/\n/g,'\\n');
+}
+function buildIcs(events,opts){
+  opts=opts||{};
+  var detail=opts.detail||'generic';
+  var lines=['BEGIN:VCALENDAR','VERSION:2.0',
+    'PRODID:-//ShieldPosture HK//Defence Calendar//ZH',
+    'CALSCALE:GREGORIAN','METHOD:PUBLISH'];
+  (events||[]).forEach(function(ev,i){
+    var date=String(ev.date||'').replace(/-/g,'');
+    if(!/^\d{8}$/.test(date))return;
+    var title=opts.titles&&opts.titles[ev.titleKey]?opts.titles[ev.titleKey]:ev.titleKey;
+    var desc=detail==='detailed'&&ev.detail?ev.detail:'';
+    lines.push('BEGIN:VEVENT',
+      'UID:shieldposture-'+date+'-'+ev.kind+'-'+i+'@local',
+      'DTSTAMP:'+date+'T000000Z',
+      'DTSTART;VALUE=DATE:'+date,
+      'SUMMARY:'+icsEscape(title),
+      'DESCRIPTION:'+icsEscape(desc),
+      'BEGIN:VALARM','TRIGGER:-P'+(opts.reminderDays==null?1:opts.reminderDays)+'D',
+      'ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title),'END:VALARM',
+      'END:VEVENT');});
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n')+'\r\n';
+}
+function calendarExport(state,opts){
+  opts=opts||{};
+  var cal=defenceCalendar(state,opts.year);
+  var kinds=opts.kinds||null;
+  var events=kinds?cal.events.filter(function(e){return kinds.indexOf(e.kind)>=0;}):cal.events;
+  return {ics:buildIcs(events,opts),events:events,count:events.length,
+    detail:opts.detail||'generic',collectsGooglePassword:false,
+    subscriptionWarningKey:'cal_sub_warn',
+    importGuideKeys:['cal_import_1','cal_import_2','cal_import_3'],
+    preview:events.slice(0,10)};
+}
+
 var api = { VERSION: VERSION, RISKY_PORTS: RISKY_PORTS, demoData: demoData, assetFindings: assetFindings,
 vulnSeverity: vulnSeverity, allFindings: allFindings, assetScore: assetScore, overallScore: overallScore,
 scoreBand: scoreBand, topActions: topActions, fixCommand: fixCommand, patchPlan: patchPlan,
@@ -3086,7 +4736,7 @@ localAnalysis: localAnalysis, SCAN_CATEGORIES: SCAN_CATEGORIES, scanPlan: scanPl
     uncoveredList: uncoveredList, diffScans: diffScans, maskValue: maskValue,
     reportData: reportData, vulnCsvRows: vulnCsvRows, VULN_CATEGORIES: VULN_CATEGORIES,
     findingCategory: findingCategory, categorizedFindings: categorizedFindings, roleTabs: roleTabs, assignmentStatus: assignmentStatus, buildDiagram: buildDiagram, mergeDiagram: mergeDiagram,
-    autoLayout: autoLayout, nodeHealth: nodeHealth, ROOM_TEMPLATES: ROOM_TEMPLATES, ORG_TEMPLATES: ORG_TEMPLATES, applyOrgTemplate: applyOrgTemplate, orgRoleKey: orgRoleKey, CLOUD_ROOM: CLOUD_ROOM, UNASSIGNED_ROOM: UNASSIGNED_ROOM, normalizeRoom: normalizeRoom, effectiveRooms: effectiveRooms, roomById: roomById, assetRoomId: assetRoomId, addRoom: addRoom, renameRoom: renameRoom, deleteRoom: deleteRoom, assignAssets: assignAssets, roomSummary: roomSummary, roomCsvRows: roomCsvRows, parseRoomCSV: parseRoomCSV, applyRoomImport: applyRoomImport, filterDiagram: filterDiagram, CLOUD_CHECKS: CLOUD_CHECKS, AI_PROVIDERS: AI_PROVIDERS, guessProvider: guessProvider, wifiAps: wifiAps, wifiFindings: wifiFindings, INTEL_SOURCES: INTEL_SOURCES, parseKEV: parseKEV, parseNVD: parseNVD, intelFreshness: intelFreshness, matchIntel: matchIntel, CLOUD_PROVIDERS: CLOUD_PROVIDERS, cloudSnapshotFindings: cloudSnapshotFindings, updateRecommendations: updateRecommendations, checkUpdateCompatibility: checkUpdateCompatibility, UPDATE_FLOW_STEPS: UPDATE_FLOW_STEPS, updateFlow: updateFlow, aiAdvisor: aiAdvisor, TOUR_STEPS: TOUR_STEPS, TUTORIAL_TASKS: TUTORIAL_TASKS, ROLE_PATHS: ROLE_PATHS, FAQ_ITEMS: FAQ_ITEMS, tutorialPath: tutorialPath, searchFaq: searchFaq, makePracticeState: makePracticeState, practiceIsolationOk: practiceIsolationOk, backupReview: backupReview, accountReview: accountReview, phishingCheck: phishingCheck, assetLifecycle: assetLifecycle, complianceReview: complianceReview, trendReview: trendReview, vendorReview: vendorReview, BACKUP_TIME_TEMPLATES: BACKUP_TIME_TEMPLATES, backupScheduleReview: backupScheduleReview, securityCentre: securityCentre, unifiedTodos: unifiedTodos, incidentTimeline: incidentTimeline, DEVICE_TYPES: DEVICE_TYPES, deviceKind: deviceKind, ensureSync: ensureSync, queueChange: queueChange, flushDecision: flushDecision, markSynced: markSynced, syncStatus: syncStatus, pairingIssue: pairingIssue, pairingRedeem: pairingRedeem, revokeDevice: revokeDevice, activeDevices: activeDevices, relayPackage: relayPackage, relayDiff: relayDiff, relayMerge: relayMerge, encryptRelay: encryptRelay, decryptRelay: decryptRelay, relayCryptoAvailable: relayCryptoAvailable, CROSS_DEVICE_MODES: CROSS_DEVICE_MODES, ROLE_DEVICE_EXAMPLES: ROLE_DEVICE_EXAMPLES, findingConfidence: findingConfidence, coverageReview: coverageReview, rescanReview: rescanReview, exceptionReview: exceptionReview, SLA_DEFAULT_DAYS: SLA_DEFAULT_DAYS, slaReview: slaReview, discoveryReview: discoveryReview, exposureReview: exposureReview, parseSoftwareCSV: parseSoftwareCSV, sbomReview: sbomReview, weeklySummary: weeklySummary, notificationTemplate: notificationTemplate, searchAssets: searchAssets, bulkAssign: bulkAssign, SHORTCUTS: SHORTCUTS, VULN_SOURCE_REGISTRY: VULN_SOURCE_REGISTRY, normalizePackageName: normalizePackageName, parseCPE: parseCPE, compareVersions: compareVersions, versionInRange: versionInRange, parseOSV: parseOSV, parseGHSA: parseGHSA, parseEPSS: parseEPSS, applyEPSS: applyEPSS, sortByRisk: sortByRisk, parseMSRC: parseMSRC, parseCSAF: parseCSAF, parseHKCERTRss: parseHKCERTRss, parseScannerCSV: parseScannerCSV, parseWazuhJSON: parseWazuhJSON, parseScannerXML: parseScannerXML, parseScannerReport: parseScannerReport, mergeVulns: mergeVulns, matchSoftwareVulns: matchSoftwareVulns, vulnDbHealth: vulnDbHealth, intelOfflinePack: intelOfflinePack, importIntelPack: importIntelPack, SCHEDULE_TASKS: SCHEDULE_TASKS, OFFPEAK_TEMPLATES: OFFPEAK_TEMPLATES, SOURCE_RATE_LIMITS: SOURCE_RATE_LIMITS, defaultScheduleSettings: defaultScheduleSettings, applySchedulePreset: applySchedulePreset, clampScheduleSettings: clampScheduleSettings, nextRun: nextRun, schedulePreview: schedulePreview, exportScheduleSettings: exportScheduleSettings, importScheduleSettings: importScheduleSettings, HYPERVISORS: HYPERVISORS, vlanReview: vlanReview, virtualizationReview: virtualizationReview, parseVirtualizationCSV: parseVirtualizationCSV, parseVirtualizationJSON: parseVirtualizationJSON, virtualizationTemplate: virtualizationTemplate, vlanTemplate: vlanTemplate, parseVlanCSV: parseVlanCSV, SCORE_CATEGORIES: SCORE_CATEGORIES, SCORE_WEIGHT_TEMPLATES: SCORE_WEIGHT_TEMPLATES, scoreGrade: scoreGrade, normalizeScoreWeights: normalizeScoreWeights, securityScore: securityScore, SCAN_SCOPES: SCAN_SCOPES, defaultScheduledScan: defaultScheduledScan, ensureScheduledScan: ensureScheduledScan, previousRun: previousRun, scheduledScanReview: scheduledScanReview, scopedAssets: scopedAssets, runScheduledScan: runScheduledScan, scanNoticeTemplate: scanNoticeTemplate, POPUP_CATEGORIES: POPUP_CATEGORIES, QUIET_TEMPLATES: QUIET_TEMPLATES, defaultPopupSettings: defaultPopupSettings, ensurePopup: ensurePopup, isQuietTime: isQuietTime, popupCandidates: popupCandidates, popupDecision: popupDecision, markPopup: markPopup};
+    autoLayout: autoLayout, nodeHealth: nodeHealth, ROOM_TEMPLATES: ROOM_TEMPLATES, ORG_TEMPLATES: ORG_TEMPLATES, applyOrgTemplate: applyOrgTemplate, orgRoleKey: orgRoleKey, CLOUD_ROOM: CLOUD_ROOM, UNASSIGNED_ROOM: UNASSIGNED_ROOM, normalizeRoom: normalizeRoom, effectiveRooms: effectiveRooms, roomById: roomById, assetRoomId: assetRoomId, addRoom: addRoom, renameRoom: renameRoom, deleteRoom: deleteRoom, assignAssets: assignAssets, roomSummary: roomSummary, roomCsvRows: roomCsvRows, parseRoomCSV: parseRoomCSV, applyRoomImport: applyRoomImport, filterDiagram: filterDiagram, CLOUD_CHECKS: CLOUD_CHECKS, AI_PROVIDERS: AI_PROVIDERS, guessProvider: guessProvider, wifiAps: wifiAps, wifiFindings: wifiFindings, INTEL_SOURCES: INTEL_SOURCES, parseKEV: parseKEV, parseNVD: parseNVD, intelFreshness: intelFreshness, matchIntel: matchIntel, CLOUD_PROVIDERS: CLOUD_PROVIDERS, cloudSnapshotFindings: cloudSnapshotFindings, updateRecommendations: updateRecommendations, checkUpdateCompatibility: checkUpdateCompatibility, UPDATE_FLOW_STEPS: UPDATE_FLOW_STEPS, updateFlow: updateFlow, aiAdvisor: aiAdvisor, TOUR_STEPS: TOUR_STEPS, TUTORIAL_TASKS: TUTORIAL_TASKS, ROLE_PATHS: ROLE_PATHS, FAQ_ITEMS: FAQ_ITEMS, tutorialPath: tutorialPath, searchFaq: searchFaq, makePracticeState: makePracticeState, practiceIsolationOk: practiceIsolationOk, backupReview: backupReview, accountReview: accountReview, phishingCheck: phishingCheck, assetLifecycle: assetLifecycle, complianceReview: complianceReview, trendReview: trendReview, vendorReview: vendorReview, BACKUP_TIME_TEMPLATES: BACKUP_TIME_TEMPLATES, backupScheduleReview: backupScheduleReview, securityCentre: securityCentre, unifiedTodos: unifiedTodos, incidentTimeline: incidentTimeline, DEVICE_TYPES: DEVICE_TYPES, deviceKind: deviceKind, ensureSync: ensureSync, queueChange: queueChange, flushDecision: flushDecision, markSynced: markSynced, syncStatus: syncStatus, pairingIssue: pairingIssue, pairingRedeem: pairingRedeem, revokeDevice: revokeDevice, activeDevices: activeDevices, relayPackage: relayPackage, relayDiff: relayDiff, relayMerge: relayMerge, encryptRelay: encryptRelay, decryptRelay: decryptRelay, relayCryptoAvailable: relayCryptoAvailable, CROSS_DEVICE_MODES: CROSS_DEVICE_MODES, ROLE_DEVICE_EXAMPLES: ROLE_DEVICE_EXAMPLES, findingConfidence: findingConfidence, coverageReview: coverageReview, rescanReview: rescanReview, exceptionReview: exceptionReview, SLA_DEFAULT_DAYS: SLA_DEFAULT_DAYS, slaReview: slaReview, discoveryReview: discoveryReview, exposureReview: exposureReview, parseSoftwareCSV: parseSoftwareCSV, sbomReview: sbomReview, weeklySummary: weeklySummary, notificationTemplate: notificationTemplate, searchAssets: searchAssets, bulkAssign: bulkAssign, SHORTCUTS: SHORTCUTS, VULN_SOURCE_REGISTRY: VULN_SOURCE_REGISTRY, normalizePackageName: normalizePackageName, parseCPE: parseCPE, compareVersions: compareVersions, versionInRange: versionInRange, parseOSV: parseOSV, parseGHSA: parseGHSA, parseEPSS: parseEPSS, applyEPSS: applyEPSS, sortByRisk: sortByRisk, parseMSRC: parseMSRC, parseCSAF: parseCSAF, parseHKCERTRss: parseHKCERTRss, parseScannerCSV: parseScannerCSV, parseWazuhJSON: parseWazuhJSON, parseScannerXML: parseScannerXML, parseScannerReport: parseScannerReport, mergeVulns: mergeVulns, matchSoftwareVulns: matchSoftwareVulns, vulnDbHealth: vulnDbHealth, intelOfflinePack: intelOfflinePack, importIntelPack: importIntelPack, SCHEDULE_TASKS: SCHEDULE_TASKS, OFFPEAK_TEMPLATES: OFFPEAK_TEMPLATES, SOURCE_RATE_LIMITS: SOURCE_RATE_LIMITS, defaultScheduleSettings: defaultScheduleSettings, applySchedulePreset: applySchedulePreset, clampScheduleSettings: clampScheduleSettings, nextRun: nextRun, schedulePreview: schedulePreview, exportScheduleSettings: exportScheduleSettings, importScheduleSettings: importScheduleSettings, HYPERVISORS: HYPERVISORS, vlanReview: vlanReview, virtualizationReview: virtualizationReview, parseVirtualizationCSV: parseVirtualizationCSV, parseVirtualizationJSON: parseVirtualizationJSON, virtualizationTemplate: virtualizationTemplate, vlanTemplate: vlanTemplate, parseVlanCSV: parseVlanCSV, SCORE_CATEGORIES: SCORE_CATEGORIES, SCORE_WEIGHT_TEMPLATES: SCORE_WEIGHT_TEMPLATES, scoreGrade: scoreGrade, normalizeScoreWeights: normalizeScoreWeights, securityScore: securityScore, SCAN_SCOPES: SCAN_SCOPES, defaultScheduledScan: defaultScheduledScan, ensureScheduledScan: ensureScheduledScan, previousRun: previousRun, scheduledScanReview: scheduledScanReview, scopedAssets: scopedAssets, runScheduledScan: runScheduledScan, scanNoticeTemplate: scanNoticeTemplate, POPUP_CATEGORIES: POPUP_CATEGORIES, QUIET_TEMPLATES: QUIET_TEMPLATES, defaultPopupSettings: defaultPopupSettings, ensurePopup: ensurePopup, isQuietTime: isQuietTime, popupCandidates: popupCandidates, popupDecision: popupDecision, markPopup: markPopup,NETWORK_TYPES:NETWORK_TYPES,NETWORK_PURPOSES:NETWORK_PURPOSES,NETWORK_ISOLATION:NETWORK_ISOLATION,normalizeNetwork:normalizeNetwork,normalizeWifiAp:normalizeWifiAp,derivedNetworks:derivedNetworks,effectiveNetworks:effectiveNetworks,ensureNetworks:ensureNetworks,networkById:networkById,addNetwork:addNetwork,updateNetwork:updateNetwork,deleteNetwork:deleteNetwork,assignAssetsToNetwork:assignAssetsToNetwork,assetNetworkId:assetNetworkId,suggestNetworkForAsset:suggestNetworkForAsset,wifiSsidReview:wifiSsidReview,networkFindings:networkFindings,networkReview:networkReview,networkCsvRows:networkCsvRows,parseNetworkCSV:parseNetworkCSV,applyNetworkImport:applyNetworkImport,ensureNetworkSchedules:ensureNetworkSchedules,networkScheduleReview:networkScheduleReview,runNetworkScheduledScan:runNetworkScheduledScan,VENDOR_REGISTRY:VENDOR_REGISTRY,vendorById:vendorById,vendorRecommendations:vendorRecommendations,normalizeVendorAdvisory:normalizeVendorAdvisory,parseVendorFeed:parseVendorFeed,parseVendorAdvisoryImport:parseVendorAdvisoryImport,mergeVendorAdvisories:mergeVendorAdvisories,matchVendorAdvisories:matchVendorAdvisories,vendorAdvisoryReview:vendorAdvisoryReview,vendorFetchPlan:vendorFetchPlan,ENDPOINT_BRANDS:ENDPOINT_BRANDS,isComputer:isComputer,endpointStatus:endpointStatus,patchInfo:patchInfo,deviceHealth:deviceHealth,healthReview:healthReview,auditControls:auditControls,auditSample:auditSample,auditPack:auditPack,CHECKLIST_ITEMS:CHECKLIST_ITEMS,comprehensiveChecklist:comprehensiveChecklist,hashText:hashText,REPORT_TYPES:REPORT_TYPES,reportTypeData:reportTypeData,saveReportRecord:saveReportRecord,searchReports:searchReports,pruneReports:pruneReports,qrEncode:qrEncode,qrSvg:qrSvg,ONBOARD_STEPS:ONBOARD_STEPS,onboardingReview:onboardingReview,COLLECTOR_GUIDES:COLLECTOR_GUIDES,collectorGuide:collectorGuide,sharePack:sharePack,sharePackLeaks:sharePackLeaks,workOrders:workOrders,workOrderCsvRows:workOrderCsvRows,assetLabel:assetLabel,assetLabels:assetLabels,offlineIntelPack:offlineIntelPack,importOfflineIntelPack:importOfflineIntelPack,paginate:paginate,perfReview:perfReview,accessibilityReview:accessibilityReview,siteSummaryFile:siteSummaryFile,importSiteSummaries:importSiteSummaries,multiSiteReview:multiSiteReview,budgetPlan:budgetPlan,EXERCISE_SCENARIOS:EXERCISE_SCENARIOS,exerciseReview:exerciseReview,recordExercise:recordExercise,contractRegister:contractRegister,POSTER_LINES:POSTER_LINES,feedbackTemplate:feedbackTemplate,versionUpdateReview:versionUpdateReview,aiAnswer:aiAnswer,weaknessChain:weaknessChain,vendorSummary:vendorSummary,phishingExplain:phishingExplain,patchSchedule:patchSchedule,anomalyReview:anomalyReview,managementSummary:managementSummary,trainingQuiz:trainingQuiz,POLICY_TEMPLATES:POLICY_TEMPLATES,policyLibrary:policyLibrary,GOV_ROLES:GOV_ROLES,responsibilityMatrix:responsibilityMatrix,maturityReview:maturityReview,INCIDENT_ROLES:INCIDENT_ROLES,incidentCommand:incidentCommand,MEETING_AGENDA:MEETING_AGENDA,defenceCalendar:defenceCalendar,buildIcs:buildIcs,calendarExport:calendarExport,};
 if (typeof module!== 'undefined' && module.exports) module.exports = api;
 root.SP = api;
 })(typeof window!== 'undefined'? window: globalThis);

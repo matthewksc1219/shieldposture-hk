@@ -1,4 +1,4 @@
-# 守網安檢 ShieldPosture HK v1.5.0
+# 守網安檢 ShieldPosture HK v1.8.0
 
 機構內部用、簡單易用嘅**機構綜合安全中心（定期檢查+即時保安資訊+待辦跟進；唔係 SOC/24小時監控/即時入侵偵測） Vulnerability Check**（唔係滲透測試）：**一次過掃描所有漏洞**（已加入/已匯入資產）、健康分、漏洞清單（CVE/CVSS/KEV 格式）、修補計劃、雲端檢查清單、AI 分析（本機規則免費；可選最多 5 個自帶 Agent，本地/免費優先）。本機優先、唯讀檢測、修補先預覽批准。
 
@@ -35,6 +35,12 @@
 - 三語（v1.5.0）：繁體（預設香港用字）/簡體/English 1,298 字串對齊，介面/提示/錯誤/報告/教學即時切換記住選擇，報告語言可獨立揀，自動測試驗證零缺漏
 - 跨裝置（v1.4.0）：「跨裝置」頁三種配合——A 機構內網中央伺服器（推薦，電腦做主機、iPad/手機掃 QR 一次性配對碼登入同一份資料即時同步、裝置可撤銷、離線排隊補同步、衝突俾用戶揀唔靜默覆蓋）；B 單機 PWA 各裝置獨立；C 主密碼加密接力檔（AirDrop/USB/共享碟，匯入預覽差異揀合併/對方/自己，密碼 Key 自動剔除）。同步狀態一目了然，教學中心加「電腦+iPad 點配合」任務卡，詳見 docs/CROSS_DEVICE.md
 
+- 多網絡＋廠商公告中心（v1.6.0）：多個有線網段/多條 WAN/多個 WiFi SSID 逐個登記（地點/VLAN/用途/負責人）、逐網絡評分彙總、網絡圖按網絡/SSID 篩選、SSID↔VLAN 對照、訪客網掂到內網警告、mesh 同名歸組唔收集 WiFi 密碼、逐網絡定時檢測、未覆蓋誠實列出點加入；廠商公告中心 17 個官方渠道逐個核實（Microsoft/Apple/Google/Adobe/VMware/Fortinet/Cisco/Synology/QNAP 等，未核實標示未接入）、按資產建議訂閱、只下載公告本機比對型號版本資產唔上傳、重要又有關先 pop-up，詳見 docs/MULTI_NETWORK_VENDOR.md
+
+- 公開版新手與分享（v1.7.0）：一鍵示範唔使登記、收集器 Win/Linux/macOS 圖文+QR 下載、董事會/資助方遮蔽分享包自動查漏、修補工單 CSV/列印俾外判 IT、資產 QR 標籤貼設備掃碼睇狀態（只開本機/內網、唔上傳）、離線情報包俾無外網分點、無障礙再審核、千台設備分頁效能測試，詳見 docs/PUBLIC_ONBOARDING_SHARING.md
+
+- 多分點＋AI 防守加強＋防守管理＋防守日曆（v1.8.0）：總部一頁睇各分點評分（彙總檔匯入唔上傳）、預算估算表、桌面演練、合約保養總表、三語海報、回饋範本、版本更新溫和提示；AI 問答標根據數據、弱點連鎖防守推演、廠商公告三語摘要、釣魚逐項解釋、修補排期、異常本機統計、管理層一頁、弱項測驗；政策範本庫、責任矩陣連代理人、成熟度路線圖、事件指揮、15 分鐘防守會議；ICS 日曆匯入 Google/Outlook/Apple 通用標題唔洩內網，詳見 docs/MULTI_SITE_GOVERNANCE_CALENDAR.md
+
 ## 文件
 - `docs/USER_MANUAL.md` 用戶手冊（三語核心）
 - `docs/SECURITY_BOUNDARIES.md` 保安與合法界線
@@ -46,6 +52,7 @@
 - `docs/NAME_AND_ICON.md` 名稱定案紀錄與圖示設計
 - `docs/WEBAPP_AND_SERVER.md` WebApp 三種用法 + 中央內網伺服器（多用戶/QR/審計）
 - `docs/CROSS_DEVICE.md` 跨裝置配合（電腦+iPad/手機：中央同步/單機 PWA/加密接力，三語要點）
+- `docs/MULTI_NETWORK_VENDOR.md` 多網絡＋廠商公告中心（三語要點）
 - `docs/VLAN_VIRTUALIZATION.md` VLAN 與虛擬化重點場景（界線/匯入範本/教學/報告，三語要點）
 
 ## 測試
@@ -65,3 +72,5 @@ python3 scripts/automate.py    # 一鍵流水線：測試→密鑰掃描→打�
 
 ## English summary
 ShieldPosture HK: one-click scan of all added/imported assets, health score, vulnerability list (CVE/CVSS/KEV/EPSS), patch plan, cloud checklist, AI analysis (free local rules; optional up to 5 bring-your-own agents, local/free first). v1.5.0 adds Operations (coverage/SLA/shadow IT/exposure/SBOM-lite/weekly summary), a multi-source vulnerability DB (KEV/EPSS/HKCERT fetched by the central server; NVD/OSV/GHSA/MSRC/Ubuntu/Red Hat parser + offline import; Debian labelled unverified), a schedule & rate centre clamped to official limits, and VLAN + virtualization as a key scenario (a browser cannot cross VLANs; uncovered VLANs are listed honestly; hosts/VMs/containers/VDI are read-only import). Authorised scope only; read-only checks; approval before patching.
+
+- Endpoint＋Patch 日期＋每部機健康卡＋IT 審計支援＋全面檢查清單＋報表庫（v1.6.1）：見 CHANGELOG 同 docs/UX_AUDIT.md。永不賣廣告。

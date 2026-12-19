@@ -268,11 +268,11 @@ ok(!!adv.playbooks.ransomware&&!!adv.playbooks.account_compromise,'advisor playb
 const anon2=JSON.stringify(SP.anonymizedSummary(SP.demoData()));
 ok(!/192\.168|OFFICE-PC|password/i.test(anon2),'anonymized summary no sensitive fields');
 ok(SP.reportData(SP.demoData(),'simple').updatePlan.length>0,'report update plan');
-ok(SP.reportData(SP.demoData(),'simple').wifi.apCount===2,'report wifi section');
+ok(SP.reportData(SP.demoData(),'simple').wifi.apCount===5,'report wifi section');
 
 
 /* v1.2.1 tutorial + v1.3.0 defence/centre */
-eq(SP.TUTORIAL_TASKS.length,9,'tutorial tasks 9');
+eq(SP.TUTORIAL_TASKS.length,10,'tutorial tasks 10');
 eq(SP.TOUR_STEPS.length,7,'tour steps');
 eq(SP.tutorialPath('boss').join(','),'read_report,cross_device,ai_advisor','role path boss');
 eq(SP.tutorialPath('volunteer').length,2,'role path volunteer');
@@ -416,7 +416,7 @@ ok(SP.parseGHSA({data:{securityAdvisories:{nodes:[{ghsaId:'GHSA-y',summary:'GH i
 /* schedule */
 const sched15=SP.defaultScheduleSettings('school');
 eq(sched15.tasks.intel.time,'16:30','offpeak school template');
-ok(SP.schedulePreview(sched15,new Date('2026-12-19T10:00:00')).length===5,'schedule preview 5');
+ok(SP.schedulePreview(sched15,new Date('2026-12-19T10:00:00')).length===6,'schedule preview 6');
 eq(SP.clampScheduleSettings({rate:{downloadKBps:99999,concurrency:99,sourceIntervalSec:{nvd:1}}}).rate.sourceIntervalSec.nvd,6,'nvd official cap');
 ok(SP.nextRun({freq:'manual',enabled:true},new Date())===null,'manual no next run');
 ok(SP.exportScheduleSettings(Object.assign({},sched15,{apiKey:'sk-nope'})).kind==='schedule-settings','schedule export kind');
@@ -469,7 +469,182 @@ const lowStim=JSON.parse(JSON.stringify(demo15)); lowStim.popupSettings=SP.defau
 eq(SP.popupDecision(lowStim,new Date('2026-12-21T18:00:00')).show.length,0,'low stimulus bell only');
 ok(I18N.LANGS.every(l=>!!I18N.STR[l].score_title&&!!I18N.STR[l].sched_scan_title&&!!I18N.STR[l].popup_title),'trilingual score sched popup');
 
+/* v1.6.0 multi-network + vendor advisory centre */
+const multi16=SP.demoData('school');
+const netRev=SP.networkReview(multi16);
+eq(netRev.total,11,'multi network total');
+eq(netRev.wan.length,2,'multi wan entrances');
+ok(netRev.weakest && netRev.weakest.score<50,'multi weakest highlighted');
+ok(netRev.uncovered.length>=2 && netRev.uncovered.every(r=>r.howToJoin),'multi uncovered honest how join');
+ok(netRev.rows.every(r=>typeof r.score==='number'&&typeof r.coveragePct==='number'),'per network score coverage');
+ok(netRev.ssidMapping.some(r=>r.ssid==='Office-WiFi (示範)'&&r.warning),'ssid mapping isolation warning');
+eq(netRev.collectsWifiPasswords,false,'no wifi password collection');
+const ssid16=SP.wifiSsidReview(multi16);
+ok(ssid16.some(g=>g.ssid==='Office-WiFi (示範)'&&g.mesh&&g.apCount===2),'mesh ssid grouped');
+ok(SP.wifiFindings(multi16).filter(f=>f.code==='wifi_guest_not_isolated').length===1,'mesh findings deduped per ssid');
+ok(SP.networkFindings(multi16).some(f=>f.code==='network_guest_reaches_internal'),'guest reaches internal warning');
+const diag16=SP.buildDiagram(multi16,'network');
+eq(diag16.wan.length,2,'diagram multiple wan nodes');
+ok(SP.filterDiagram(diag16,multi16,{mode:'network',networkId:'net-lan-server'}).nodes.some(n=>n.assetId==='demo-host'),'diagram network filter');
+ok(SP.filterDiagram(diag16,multi16,{mode:'ssid',ssid:'Office-WiFi (示範)'}).nodes.some(n=>n.ssid==='Office-WiFi (示範)'),'diagram ssid filter');
+const netState=JSON.parse(JSON.stringify(multi16));
+const addedNet=SP.addNetwork(netState,{name:'新學生網',type:'wifi',ssid:'Student-WiFi',purpose:'student',isolation:'isolated',wifiPassword:'never-store'});
+ok(addedNet.id && !JSON.stringify(netState.networks).includes('never-store'),'add network strips wifi password');
+eq(SP.assignAssetsToNetwork(netState,['demo-win'],'net-lan-staff'),1,'assign asset network');
+const csv16=SP.networkCsvRows(netState).map(r=>r.join(',')).join('\n');
+ok(SP.parseNetworkCSV(csv16).networks.length>=11,'network csv round trip');
+const sched16=SP.networkScheduleReview(multi16,new Date('2026-12-21T18:00:00'));
+ok(sched16.length>=9 && sched16.some(r=>r.uncovered),'per network schedules uncovered');
+const runNet=SP.runNetworkScheduledScan(netState,'net-lan-server',{now:'2026-12-21T18:00:00'});
+eq(runNet.record.scope,'network','network scheduled run scope');
+ok(netState.networkSchedules.find(r=>r.networkId==='net-lan-server').lastSuccess,'network schedule last success');
+const vendorRec=SP.vendorRecommendations(multi16);
+ok(vendorRec.some(r=>r.vendor.id==='microsoft')&&vendorRec.some(r=>r.vendor.id==='hkcert'),'vendor recommendations assets hkcert');
+ok(SP.VENDOR_REGISTRY.length===17 && SP.VENDOR_REGISTRY.some(v=>!v.connected),'vendor registry unverified labelled');
+ok(SP.VENDOR_REGISTRY.every(v=>v.officialUrl&&v.verifiedAt==='2026-12-19'&&v.licence),'vendor registry source licence date');
+const feed16=SP.parseVendorFeed('<rss><channel><item><title>Synology DSM critical CVE-2026-12345</title><link>https://example.invalid/sa</link><pubDate>2026-12-19</pubDate><description>Upgrade to 5.3</description></item></channel></rss>','synology');
+eq(feed16.length,1,'vendor rss parser'); eq(feed16[0].fixedVersion,'5.3','vendor fixed version parser');
+const manual16=SP.parseVendorAdvisoryImport('title,severity,fixedVersion,url\nApple macOS security update,high,15.2,https://support.apple.com/100100','apple');
+eq(manual16.length,1,'vendor manual csv import');
+const vendorRev=SP.vendorAdvisoryReview(multi16);
+ok(vendorRev.relevantCount>=3&&vendorRev.assetsUploaded===false,'vendor relevant local matching no upload');
+ok(vendorRev.relevant.some(x=>x.matches.some(m=>m.status==='affected')),'vendor affected version match');
+ok(SP.VENDOR_REGISTRY.some(r=>r.id==='apple'&&r.route==='subscription_manual'),'vendor no feed subscription route');
+ok(SP.vendorFetchPlan(multi16).sourceIntervalSec>=900,'vendor schedule rate floor');
+const popVendor=JSON.parse(JSON.stringify(multi16));
+ok(SP.popupCandidates(popVendor,new Date('2026-12-21T18:00:00')).some(c=>c.category==='vendor'),'vendor popup important relevant');
+const rep16=SP.reportData(multi16,'simple',{mask:true});
+ok(rep16.networks.rows.length===11&&rep16.vendorAdvisories.relevantCount>=1,'report multi vendor sections');
+ok(!JSON.stringify(rep16.networks).includes('Office-WiFi (示範)'),'report mask hides ssid');
+ok(I18N.LANGS.every(l=>!!I18N.STR[l].multi_title&&!!I18N.STR[l].vendor_title&&!!I18N.STR[l].task_multi_network),'trilingual multi vendor tutorial');
+
 }
+{ /* i18n duplicate-key guard (v1.6 fix) */
+const fs=require('fs'); const src=fs.readFileSync(__dirname+'/../js/i18n.js','utf8');
+const counts={}; (src.match(/^      \w+:/gm)||[]).forEach(m=>{const k=m.trim().slice(0,-1);counts[k]=(counts[k]||0)+1;});
+ok(Object.values(counts).every(v=>v===3),'i18n no duplicate keys');
+}
+
+{ /* v1.7.0 onboarding/share/work orders/labels/offline/perf/a11y */
+const d17=SP.demoData('school');
+ok(SP.onboardingReview(d17).registrationRequired===false&&SP.ONBOARD_STEPS.length===6,'onboarding no registration');
+ok(SP.COLLECTOR_GUIDES.length===3&&SP.collectorGuide('linux','https://example.invalid/app/').qrSvg.includes('<svg'),'collector guides qr');
+ok(SP.collectorGuide('windows','').qrSvg===''&&SP.collectorGuide('windows','').readOnly,'collector offline honest');
+const pack17=SP.sharePack(d17);
+ok(pack17.leaks.length===0&&pack17.containsInternalDetail===false,'share pack no leaks');
+ok(!JSON.stringify(pack17).includes('192.168.1.1')&&!JSON.stringify(pack17).includes('Office-WiFi'),'share pack hides ip ssid');
+const wo17=SP.workOrders(d17);
+ok(wo17.total>0&&wo17.autoExecute===false&&wo17.orders[0].id==='WO-001','work orders approval');
+ok(SP.workOrderCsvRows(d17)[0][0]==='work_order'&&SP.workOrderCsvRows(d17,{mask:true}).length===wo17.total+1,'work order csv masked');
+const lab17=SP.assetLabel(d17,'demo-win','http://192.168.1.10:8765/');
+ok(lab17.qrSvg.includes('<svg')&&lab17.uploads===false&&lab17.payload.includes('#asset=demo-win'),'asset qr label local only');
+ok(SP.assetLabel(d17,'demo-win','http://'+'x'.repeat(120)+'/').qrTooLong===true,'asset label too long honest');
+const qrM=SP.qrEncode('https://example.invalid/'); ok(qrM&&qrM.length>=21&&qrM[0][0]===true,'qr matrix finder');
+eq(SP.qrEncode('x'.repeat(200)),null,'qr over capacity null');
+const off17=SP.offlineIntelPack(d17);
+ok(off17.kind==='offline-intel-pack'&&off17.containsAssets===false&&off17.vendorRegistry.length===17,'offline pack no assets');
+const branch={assets:[],vulns:[],vendorAdvisories:[]};
+const imp17=SP.importOfflineIntelPack(branch,JSON.parse(JSON.stringify(off17)));
+ok(imp17.ok&&branch.vulns.length>0&&branch.vendorAdvisories.length>0,'offline pack branch import');
+eq(SP.importOfflineIntelPack(branch,{kind:'nope'}).ok,false,'offline pack rejects wrong kind');
+const big={assets:[],vulns:[],rooms:[],orgType:'school'};
+for(let i=0;i<1000;i++)big.assets.push({id:'a'+i,name:'PC-'+i,type:'windows',os:'Windows 11',version:'23H2',host:'h'+i,lastSeen:'2026-12-19',checks:{updates:i%3?'ok':'pending',firewall:true,antivirus:true,encryption:true,backup:true,mfa:null,openPorts:[],eol:false}});
+const t0=Date.now(); const found17=SP.searchAssets(big,'PC-99',1,20); const sc17=SP.securityScore(big); const ms17=Date.now()-t0;
+ok(found17.items.length<=20&&found17.total>=11,'perf 1000 assets paginated render');
+ok(ms17<5000,'perf 1000 assets search+score ms='+ms17);
+ok(SP.paginate(big.assets,50,20).items.length===20&&SP.perfReview(big).rendersAllRows===false,'perf pagination strategy');
+const a11y17=SP.accessibilityReview(d17);
+ok(a11y17.passed===a11y17.total&&a11y17.wcagClaim===false,'a11y re-audit no wcag claim');
+ok(I18N.LANGS.every(l=>!!I18N.STR[l].onb_title&&!!I18N.STR[l].share_title&&!!I18N.STR[l].label_note),'trilingual v17 strings');
+}
+
+{ /* v1.6.1 endpoint/patch/health/audit/checklist/replib */
+const st=SP.demoData(); const h=SP.healthReview(st);
+ok(h.total>=7&&h.endpointCoveragePct!=null&&h.noEndpoint.length>=2,'health endpoint coverage + missing list');
+ok(h.worst10[0].score<=h.worst10[h.worst10.length-1].score,'health worst first sorted');
+const fin=st.assets.find(a=>a.id==='demo-finance-pc');
+ok(SP.endpointStatus(fin).band==='green'&&SP.endpointStatus(fin).edr,'endpoint green edr');
+ok(SP.patchInfo(fin).lastDate==='2026-12-17'&&SP.patchInfo(fin).history.length===1,'patch date + timeline');
+const old=st.assets.find(a=>a.id==='demo-oldwin');
+ok(SP.endpointStatus(old).status==='missing'&&SP.patchInfo(old).band==='red','old pc no endpoint patch stale');
+ok(SP.deviceHealth(old,st).factors.length>=4,'health deductions explained');
+ok(SP.healthReview(st,{roomId:'room-office'}).rows.every(r=>r.roomId==='room-office'),'health room filter');
+const imp=SP.parseCollectorJSON(JSON.stringify({asset:{name:'PC-X',type:'windows',os:'Windows 11',endpoint:{product:'ESET',realtime:true,definitionsDate:'2026-12-19'},patchHistory:[{id:'KB1',date:'2026-12-01'}],diskFreePct:30}}));
+ok(imp.assets[0].endpoint.product==='ESET'&&imp.assets[0].patchHistory[0].id==='KB1','collector endpoint patch import');
+const chk=SP.comprehensiveChecklist(st);
+ok(chk.total===17&&chk.pct===100,'checklist 17 items demo covered');
+ok(SP.comprehensiveChecklist({assets:[]}).pct<50,'checklist empty honest uncovered');
+const pack=SP.auditPack(st);
+ok(pack.checksum.length===16&&pack.controls.length===10&&pack.sample.length===5,'audit pack controls sample checksum');
+ok(pack.disclaimer==='self_assessment_not_certification','audit disclaimer');
+ok(SP.auditSample(st,3,42).map(x=>x.assetId).join()===SP.auditSample(st,3,42).map(x=>x.assetId).join(),'audit sample deterministic');
+const rep=SP.reportData(st,'pro',{mask:true});
+ok(rep.deviceHealth.rows.length>=7&&rep.checklist.total===17&&rep.audit.checksum,'report health checklist audit sections');
+ok(SP.REPORT_TYPES.length===12,'report types 12');
+SP.saveReportRecord(st,'device_health',{});
+ok(SP.searchReports(st,'device').length===1,'replib search');
+ok(SP.pruneReports(st,0).removed>=0,'replib retention prune');
+ok(I18N.LANGS.every(l=>!!I18N.STR[l].health_title&&!!I18N.STR[l].audit_title&&!!I18N.STR[l].checklist_title&&!!I18N.STR[l].replib_title),'trilingual health audit checklist replib');
+}
+
+{ /* v1.8.0 multi-site / budget / exercise / contracts / AI+ / governance / calendar */
+const d18=SP.demoData('school');
+const siteFile=SP.siteSummaryFile(d18,'分校A');
+ok(siteFile.kind==='site-summary'&&siteFile.containsInternalDetail===false,'site summary no internal detail');
+ok(!JSON.stringify(siteFile).includes('192.168.1.1'),'site summary hides ip');
+const hq=JSON.parse(JSON.stringify(d18));
+const imp18=SP.importSiteSummaries(hq,[siteFile,{kind:'nope'}]);
+ok(imp18.added===1&&imp18.rejected===1&&imp18.uploads===false,'site import reject wrong kind');
+const ms18=SP.multiSiteReview(hq,'總部');
+ok(ms18.total===2&&ms18.aggregateScore!==null&&ms18.weakest,'multi site aggregate weakest');
+const bud18=SP.budgetPlan(d18);
+ok(bud18.estimateOnly===true&&bud18.totalHKD>0&&bud18.items.every(i=>i.basisKey),'budget estimates labelled');
+const ex18=SP.exerciseReview(d18);
+ok(ex18.scenarios.length===3&&ex18.defenceOnly===true,'exercise scenarios defence only');
+const exState={exercises:[]}; ok(SP.recordExercise(exState,'ransomware','2026-12-19').ok&&exState.exercises.length===1,'exercise record');
+eq(SP.recordExercise(exState,'attack').ok,false,'exercise rejects attack scenario');
+const con18=SP.contractRegister({vendors:[{name:'外判',contractUntil:'2020-01-01'}],assets:[{name:'PC',warrantyUntil:'2099-01-01'}]},'2026-12-19');
+ok(con18.expired.length===1&&con18.rows.length===2,'contract register expired');
+ok(SP.POSTER_LINES.length===6&&SP.feedbackTemplate(d18).autoSend===false,'poster lines feedback no autosend');
+eq(SP.versionUpdateReview(d18,null).status,'unknown','update check offline silent');
+eq(SP.versionUpdateReview(d18,{version:'9.9.9'}).status,'available','update check available');
+eq(SP.versionUpdateReview(Object.assign({},d18,{updatePref:{skipVersion:'9.9.9'}}),{version:'9.9.9'}).status,'skipped','update check skip');
+ok(SP.versionUpdateReview(d18,{version:'9.9.9'}).autoInstall===false,'update never auto install');
+const ai18=SP.aiAnswer(d18,'邊部機最危險？');
+ok(ai18.intent==='most_dangerous'&&ai18.mostDangerous.length===3&&ai18.evidence.length>=2,'ai answer evidence');
+ok(ai18.autoExecute===false&&ai18.anonymizedPreview.assetCount>0,'ai answer local anonymised preview');
+eq(SP.aiAnswer(d18,'點解扣分').intent,'why_score','ai answer why score');
+const chain18=SP.weaknessChain(d18);
+ok(chain18.chains.length>=1&&chain18.teachesAttack===false,'weakness chain defence only');
+const vs18=SP.vendorSummary(d18);
+ok(vs18.assetsUploaded===false&&vs18.relevant.every(x=>x.summaryKey&&x.impactKey),'vendor summary impact');
+const ph18=SP.phishingExplain('即刻俾驗證碼，唔係凍結戶口，掃描 QR 登入 http://bit.ly/x');
+ok(ph18.level==='high'&&ph18.explanations.length>=3&&ph18.uploads===false,'phishing explain flags');
+const ps18=SP.patchSchedule(d18,{perDay:2,startDate:'2026-12-21'});
+ok(ps18.plan.length>=1&&ps18.plan.every(d=>d.count<=2)&&ps18.autoExecute===false,'patch schedule capacity');
+ok(ps18.plan.every(d=>[0,6].indexOf(new Date(d.date+'T00:00:00Z').getUTCDay())<0),'patch schedule avoids weekend');
+const an18=SP.anomalyReview(Object.assign({},d18,{history:[{date:'2026-12-01',score:90},{date:'2026-12-19',score:70}]}));
+ok(an18.anomalies.some(a=>a.id==='score_drop')&&an18.isSoc===false,'anomaly local not soc');
+const mg18=SP.managementSummary(d18);
+ok(mg18.containsInternalDetail===false&&mg18.autoSend===false,'management summary masked');
+const quiz18=SP.trainingQuiz(d18);
+ok(quiz18.questions.length>=3&&quiz18.questions.every(q=>q.options.length===3),'training quiz weakness');
+const pol18=SP.policyLibrary(d18);
+ok(pol18.policies.length===7&&pol18.legalAdvice===false,'policy library org wording');
+const gov18=SP.responsibilityMatrix({responsibility:{owner:{person:'陳校長'}}});
+ok(gov18.roles[0].noDeputy===true&&gov18.roles[1].missing===true,'responsibility deputy flags');
+const mat18=SP.maturityReview(d18);
+ok(['starter','steady','mature'].indexOf(mat18.level)>=0&&mat18.certification===false,'maturity no certification');
+ok(SP.incidentCommand(d18).roles.length===5&&SP.MEETING_AGENDA.length===6,'incident command meeting agenda');
+const cal18=SP.defenceCalendar(d18,2027);
+ok(cal18.events.length>=40&&cal18.events.every(e=>e.genericTitle),'defence calendar year generic');
+const ics18=SP.calendarExport(d18,{year:2027,detail:'generic',titles:{cal_scan:'保安定時檢測',cal_backup:'備份演練',cal_meeting:'防守會議',cal_training:'保安培訓',cal_exercise:'桌面演練',cal_contract:'合約到期跟進'}});
+ok(ics18.ics.includes('BEGIN:VCALENDAR')&&ics18.ics.includes('BEGIN:VEVENT')&&ics18.ics.includes('VALARM'),'ics export events alarm');
+ok(!ics18.ics.includes('192.168')&&ics18.collectsGooglePassword===false,'ics generic no ip no google password');
+ok(SP.calendarExport(d18,{year:2027,kinds:['defence_meeting']}).count===12,'ics kinds filter');
+ok(I18N.LANGS.every(l=>!!I18N.STR[l].sites_title&&!!I18N.STR[l].cal_title&&!!I18N.STR[l].policy_title),'trilingual v18 strings');
+}
+
 /* i18n alignment */
 const langs = I18N.LANGS;
 const keySets = langs.map(l => Object.keys(I18N.STR[l]).sort().join('|'));

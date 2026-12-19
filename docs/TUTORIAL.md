@@ -24,3 +24,6 @@ FAQ 搜尋（密碼流出、掃描整壞、紅燈、更新還原等）+出事求
 
 ## English summary
 Nine task cards, including “How to check virtualization”: import host/VM lists (credentials never enter the app), review support/exposure/snapshots/backups/sprawl, and patch via the safe update flow without auto-changing VM settings.
+
+## 多網絡同廠商公告（v1.6.0 任務卡）
+教學中心任務卡「多個網絡點登記」：登記網段/WAN/SSID、睇逐網絡評分同最弱網絡、處理未覆蓋同訪客網警告；廠商公告按資產建議訂閱、匯入公告本機比對。

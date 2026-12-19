@@ -88,15 +88,17 @@ class Store:
     def save_state_meta(self, m): self._save("state_meta.json", m)
     def scan_jobs(self): return self._load("scan_jobs.json", [])
     def save_scan_jobs(self, j): self._save("scan_jobs.json", j[-200:])
+    def vendor_advisories(self): return self._load("vendor_advisories.json", {"meta": {}, "items": []})
+    def save_vendor_advisories(self, v): self._save("vendor_advisories.json", v)
 
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 HKCERT_URL = "https://www.hkcert.org/getrss/security-bulletin"
 # Official/polite minimum intervals (seconds). User rate settings can slow
 # these down, never speed them past the source limit.
-SOURCE_MIN_INTERVAL = {"kev": 6, "epss": 6, "hkcert": 15, "nvd": 6}
+SOURCE_MIN_INTERVAL = {"kev": 6, "epss": 6, "hkcert": 15, "nvd": 6, "vendor": 900}
 def _fetch_bytes(url, opener=None, timeout=30):
-    req = urllib.request.Request(url, headers={"User-Agent": "ShieldPostureHK/1.5.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "ShieldPostureHK/1.6.0"})
     with (opener or urllib.request.urlopen)(req, timeout=timeout) as r:
         return r.read()
 def _source_interval(settings, source):
@@ -192,6 +194,103 @@ def fetch_intel(store, opener=None, settings=None, sleep=time.sleep):
         return True, results["kev"]
     return ok, results
 
+# ---------- v1.6.0 vendor advisory centre (central download only) ----------
+# Only official feeds verified 2026-12-19 are fetched by the central machine.
+# Vendors without an official feed stay subscription/manual in the WebApp;
+# they are never pretended to be connected. Asset lists never leave.
+VENDOR_FEEDS = {
+    "microsoft": ("Microsoft MSRC", "https://api.msrc.microsoft.com/cvrf/v3.0/updates"),
+    "google_chrome": ("Google Chrome Releases", "https://chromereleases.googleblog.com/feeds/posts/default"),
+    "fortinet": ("Fortinet FortiGuard PSIRT", "https://filestore.fortinet.com/fortiguard/rss/ir.xml"),
+    "paloalto": ("Palo Alto Networks", "https://security.paloaltonetworks.com/rss.xml"),
+    "cisco": ("Cisco PSIRT", "https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml"),
+    "synology": ("Synology", "https://www.synology.com/api/rssfeed/security/en-global"),
+    "qnap": ("QNAP", "https://www.qnap.com/en/security-advisory/feed"),
+    "ubiquiti": ("Ubiquiti", "https://community.ui.com/rss/releases/Security/f3f45fa2-1784-4594-b48d-28baf317b208"),
+    "ubuntu": ("Ubuntu USN", "https://ubuntu.com/security/notices/rss.xml"),
+    "redhat": ("Red Hat RHSA", "https://access.redhat.com/security/data/metrics/rhsa.rss"),
+    "hkcert": ("HKCERT", HKCERT_URL),
+}
+def _xml_text(chunk, names):
+    for name in names:
+        m = re.search(r"<" + name + r"(?:\s[^>]*)?>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?</" + name + r">", chunk, re.I)
+        if m:
+            return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(1))).strip()
+    return ""
+def parse_vendor_feed(vendor_id, source_name, text):
+    items = []
+    chunks = re.split(r"<(?:item|entry)(?:\s|>)", text or "")[1:]
+    for chunk in chunks[:200]:
+        title = _xml_text(chunk, ["title"])
+        if not title:
+            continue
+        link = _xml_text(chunk, ["link", "guid", "id"])
+        if not link.startswith("http"):
+            m = re.search(r'<link[^>]+href=["\']([^"\']+)', chunk, re.I)
+            link = m.group(1) if m else ""
+        date = _xml_text(chunk, ["pubDate", "published", "updated", "date"])[:40]
+        summary = _xml_text(chunk, ["description", "summary", "content"])[:1000]
+        cves = sorted(set(c.upper() for c in re.findall(r"CVE-\d{4}-\d+", title + " " + summary, re.I)))
+        fixed = ""
+        m = re.search(r"(?:fixed|upgrade to|update to|修補|升級至)\D{0,30}(\d+(?:\.\d+){1,4})", title + " " + summary, re.I)
+        if m: fixed = m.group(1)
+        sev = "medium"
+        low = (title + " " + summary).lower()
+        if "critical" in low: sev = "critical"
+        elif "high" in low: sev = "high"
+        elif "low" in low: sev = "low"
+        items.append({"id": link or title, "vendor": vendor_id, "title": title,
+                      "date": date, "severity": sev, "cves": cves,
+                      "affected": [title], "fixedVersion": fixed, "url": link,
+                      "source": source_name, "summary": summary})
+    return items
+def fetch_vendor_advisories(store, vendor_ids=None, opener=None, settings=None, sleep=time.sleep):
+    """Download official vendor advisories INTO the intranet for local
+    matching. Respects schedule/rate centre vendor interval (min 900s
+    between vendors by default setting). Old data kept on failure."""
+    old = store.vendor_advisories() or {}
+    items = list(old.get("items") or [])
+    meta = dict(old.get("meta") or {})
+    wanted = [v for v in (vendor_ids or list(VENDOR_FEEDS)) if v in VENDOR_FEEDS]
+    results = {}
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+    for i, vendor_id in enumerate(wanted):
+        if i:
+            sleep(_source_interval(settings, "vendor"))
+        source_name, url = VENDOR_FEEDS[vendor_id]
+        try:
+            text = _fetch_bytes(url, opener).decode("utf-8", "ignore")
+            fresh = parse_vendor_feed(vendor_id, source_name, text)
+            if vendor_id == "microsoft" and not fresh:
+                # MSRC /updates is JSON/XML list of bulletins, not RSS.
+                try:
+                    data = json.loads(text)
+                    for row in (data.get("value") or [])[:50]:
+                        fresh.append({"id": row.get("ID") or row.get("id") or row.get("DocumentTitle", ""),
+                            "vendor": vendor_id, "title": row.get("DocumentTitle") or row.get("ID") or "MSRC update",
+                            "date": str(row.get("InitialReleaseDate") or "")[:40],
+                            "severity": "medium", "cves": [], "affected": ["Microsoft Windows"],
+                            "fixedVersion": "", "url": row.get("CvrfUrl") or "https://msrc.microsoft.com/update-guide",
+                            "source": source_name, "summary": ""})
+                except Exception:
+                    pass
+            keys = {(x.get("vendor"), x.get("id") or x.get("url") or x.get("title")) for x in items}
+            added = 0
+            for item in fresh:
+                key = (item.get("vendor"), item.get("id") or item.get("url") or item.get("title"))
+                if key not in keys:
+                    items.append(item); keys.add(key); added += 1
+            meta[vendor_id] = {"source": source_name, "fetchedAt": stamp,
+                               "count": len(fresh), "added": added, "url": url}
+            results[vendor_id] = len(fresh)
+        except Exception as e:
+            meta.setdefault(vendor_id, {"source": source_name, "fetchedAt": "", "count": 0, "url": url})
+            meta[vendor_id]["lastError"] = str(e)[:160]
+            results[vendor_id] = "error: " + str(e)[:160]
+    store.save_vendor_advisories({"meta": meta, "items": items[-1000:],
+                                  "assetsUploaded": False})
+    return any(isinstance(v, int) for v in results.values()), results
+
 def lan_ip():
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("8.8.8.8", 80))
@@ -257,7 +356,7 @@ def strip_credentials(o):
     return o
 
 
-# ---------- v1.5.0 scheduled detection jobs (central, unattended) ----------
+# ---------- v1.6.0 scheduled detection jobs (central, unattended) ----------
 # Central server creates jobs on schedule; collectors/clients inside the
 # institution claim and complete them. The server also does local intel
 # matching on stored data. It never reaches into devices by itself and
@@ -307,6 +406,11 @@ def _scoped_assets(state, scope, scope_id):
         return [a for a in assets if a.get("type") in ("host", "vm", "container", "vdi")]
     if scope == "cloud":
         return [a for a in assets if a.get("type") in ("cloud", "web")]
+    if scope == "network":
+        return [a for a in assets if a.get("networkId") == scope_id
+                or a.get("collectorNetwork") == scope_id]
+    if scope == "ssid":
+        return [a for a in assets if a.get("ssid") == scope_id]
     return list(assets)
 def create_scan_job(store, trigger="schedule", now=None, scope=None, scope_id=None):
     at = now or datetime.datetime.now()
@@ -320,6 +424,7 @@ def create_scan_job(store, trigger="schedule", now=None, scope=None, scope_id=No
     jobs = store.scan_jobs()
     for job in jobs:
         if job.get("occurrence") == occurrence and job.get("scope") == scope \
+                and (job.get("scopeId") or "") == (scope_id or "") \
                 and job.get("status") in ("pending_collectors", "claimed", "done"):
             return job, False
     assets = _scoped_assets(state, scope, scope_id)
@@ -330,7 +435,7 @@ def create_scan_job(store, trigger="schedule", now=None, scope=None, scope_id=No
     job = {
         "id": "job-" + secrets.token_hex(6), "occurrence": occurrence,
         "createdAt": at.isoformat(timespec="seconds"), "trigger": trigger,
-        "scope": scope, "scopeId": scope_id, "status": "pending_collectors",
+        "scope": scope, "scopeId": scope_id, "collectorNetwork": scope_id if scope in ("network", "ssid") else "", "status": "pending_collectors",
         "attempts": 0, "maxRetries": int(rate.get("retryMax", 3)),
         "retryIntervalMin": int(rate.get("retryIntervalMin", 30)),
         "nextRetryAt": at.isoformat(timespec="seconds"),
@@ -344,11 +449,13 @@ def create_scan_job(store, trigger="schedule", now=None, scope=None, scope_id=No
     jobs.append(job); store.save_scan_jobs(jobs)
     store.audit("system", "scan_job_created", f"{job['id']} {scope} {trigger}")
     return job, True
-def claim_scan_job(store, collector_id, now=None):
+def claim_scan_job(store, collector_id, now=None, collector_network=""):
     at = now or datetime.datetime.now()
     jobs = store.scan_jobs()
     for job in jobs:
         if job.get("status") == "pending_collectors" and \
+                (not job.get("collectorNetwork") or not collector_network or
+                 job.get("collectorNetwork") == collector_network) and \
                 (job.get("nextRetryAt") or "") <= at.isoformat(timespec="seconds"):
             job["status"] = "claimed"; job["claimedBy"] = collector_id or "collector"
             job["claimedAt"] = at.isoformat(timespec="seconds")
@@ -380,6 +487,14 @@ def complete_scan_job(store, job_id, success, summary=None, now=None):
         sched["lastRun"] = hit["finishedAt"]; sched["lastSuccess"] = hit["finishedAt"]
         sched["lastResult"] = "success"
         state["scheduledScan"] = sched
+        if hit.get("scope") == "network" and hit.get("scopeId"):
+            schedules = state.get("networkSchedules") or []
+            for row in schedules:
+                if row.get("networkId") == hit.get("scopeId"):
+                    row["lastRun"] = hit["finishedAt"]
+                    row["lastSuccess"] = hit["finishedAt"]
+                    row["lastResult"] = "success"
+            state["networkSchedules"] = schedules
         if summary.get("score") is not None:
             hist = state.get("scanHistory") or []
             hist.append({"date": hit["finishedAt"][:10], "score": summary.get("score")})
@@ -417,7 +532,10 @@ def scan_schedule_status(store, now=None):
             "scope": sched.get("scope") or "all", "scopeId": sched.get("scopeId") or "",
             "intensity": rate.get("scanIntensity") or "gentle",
             "jobs": store.scan_jobs()[-20:],
-            "centralUnattended": True, "standaloneBackground": False}
+            "centralUnattended": True, "standaloneBackground": False,
+            "networks": (store.state() or {}).get("networks") or [],
+            "networkSchedules": (store.state() or {}).get("networkSchedules") or [],
+            "vendorAdvisoryCount": len((store.vendor_advisories() or {}).get("items") or [])}
 def scan_scheduler(store, check_seconds=60):
     """Unattended central scheduling: create a job when due; collectors
     inside the institution claim it. Missed runs stay visible as missed."""
@@ -455,7 +573,7 @@ def make_handler(store):
         def do_GET(self):
             path = self.path.split("?")[0]
             if path == "/api/health":
-                return self._send(200, {"ok": True, "app": "ShieldPostureHK", "version": "1.5.0"})
+                return self._send(200, {"ok": True, "app": "ShieldPostureHK", "version": "1.6.0"})
             if path == "/qr.svg":
                 sys.path.insert(0, str(Path(__file__).resolve().parent))
                 import qr
@@ -476,6 +594,8 @@ def make_handler(store):
                     return self._send(200, scan_schedule_status(store))
                 if path == "/api/intel":
                     return self._send(200, store.intel())
+                if path == "/api/vendor-advisories":
+                    return self._send(200, store.vendor_advisories())
                 if path == "/api/audit":
                     if not can(user["role"], "audit"): return self._send(403, {"error": "forbidden"})
                     return self._send(200, store.audit_log()[-200:])
@@ -613,7 +733,7 @@ def make_handler(store):
             if path == "/api/scan-jobs/claim":
                 if not (can(user["role"], "write") or can(user["role"], "write_scope")):
                     return self._send(403, {"error": "forbidden"})
-                job = claim_scan_job(store, body.get("collectorId") or user["username"])
+                job = claim_scan_job(store, body.get("collectorId") or user["username"], collector_network=body.get("collectorNetwork") or "")
                 return self._send(200, {"ok": True, "job": job})
             if path == "/api/scan-jobs/complete":
                 if not (can(user["role"], "write") or can(user["role"], "write_scope")):
@@ -623,6 +743,30 @@ def make_handler(store):
                 if not job: return self._send(404, {"error": "job not found"})
                 return self._send(200, {"ok": True, "job": job,
                     "status": scan_schedule_status(store)})
+            if path == "/api/vendor-advisories/refresh":
+                if not can(user["role"], "write"): return self._send(403, {"error": "forbidden"})
+                settings = (store.state() or {}).get("scheduleSettings")
+                ok, info = fetch_vendor_advisories(store, vendor_ids=body.get("vendorIds"), settings=settings)
+                store.audit(user["username"], "vendor_advisories_refresh", str(info)[:300])
+                return self._send(200 if ok else 502, {"ok": ok, "info": info,
+                    "advisories": store.vendor_advisories()})
+            if path == "/api/vendor-advisories/import":
+                if not can(user["role"], "write"): return self._send(403, {"error": "forbidden"})
+                incoming = strip_credentials(body.get("items") or [])
+                current = store.vendor_advisories() or {"meta": {}, "items": []}
+                keys = {(x.get("vendor"), x.get("id") or x.get("url") or x.get("title"))
+                        for x in current.get("items") or []}
+                added = 0
+                for item in incoming:
+                    if not isinstance(item, dict) or not item.get("title"):
+                        continue
+                    key = (item.get("vendor"), item.get("id") or item.get("url") or item.get("title"))
+                    if key not in keys:
+                        current.setdefault("items", []).append(item); keys.add(key); added += 1
+                current["assetsUploaded"] = False
+                store.save_vendor_advisories(current)
+                store.audit(user["username"], "vendor_advisories_import", str(added))
+                return self._send(200, {"ok": True, "added": added, "advisories": current})
             if path == "/api/intel/refresh":
                 if not can(user["role"], "write"): return self._send(403, {"error": "forbidden"})
                 settings = (store.state() or {}).get("scheduleSettings")

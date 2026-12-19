@@ -153,5 +153,26 @@ with tempfile.TemporaryDirectory() as d:
     check('scan record + history stored', store.state()['scheduledScan']['lastResult']=='success' and store.state()['scanHistory'][-1]['score']==72)
 
 
+# v1.6.0 vendor advisories + per-network jobs
+with tempfile.TemporaryDirectory() as d:
+    store=cs.Store(d)
+    def vopener(req,timeout=0):
+        return _Resp(b'<rss><channel><item><title>Synology DSM critical CVE-2026-12345</title><link>https://example.invalid/sa</link><pubDate>2026-12-19</pubDate><description>Upgrade to 5.3</description></item></channel></rss>')
+    ok,info=cs.fetch_vendor_advisories(store,vendor_ids=['synology'],opener=vopener,sleep=lambda *_:None)
+    check('vendor feed central fetch', ok and info.get('synology')==1 and store.vendor_advisories()['assetsUploaded'] is False)
+    check('vendor advisory parsed fixed', store.vendor_advisories()['items'][0]['fixedVersion']=='5.3')
+    store.save_state({'assets':[{'id':'a','networkId':'net-lan-staff'}],'vulns':[],'networks':[{'id':'net-lan-staff'}],
+      'networkSchedules':[{'networkId':'net-lan-staff','freq':'weekly','time':'23:00'}],
+      'scheduleSettings':{'tasks':{'scan':{'freq':'weekly','time':'16:30','weekday':1,'enabled':True}},'rate':{'retryMax':1}},
+      'scheduledScan':{'scope':'network','scopeId':'net-lan-staff','records':[]}})
+    now=_dt.datetime(2026,12,21,18,0)
+    job,created=cs.create_scan_job(store,now=now,scope='network',scope_id='net-lan-staff')
+    check('per-network scan job collector label', created and job['collectorNetwork']=='net-lan-staff' and job['serverMatching']['assetCount']==1)
+    check('wrong network collector cannot claim', cs.claim_scan_job(store,'c-guest',now=now,collector_network='net-wifi-guest') is None)
+    claimed=cs.claim_scan_job(store,'c-staff',now=now,collector_network='net-lan-staff')
+    check('matching network collector claims', claimed and claimed['status']=='claimed')
+    done=cs.complete_scan_job(store,job['id'],True,{'score':80},now=now)
+    check('network schedule updated on complete', store.state()['networkSchedules'][0].get('lastSuccess'))
+
 print(f'\n{passed} passed, {failed} failed')
 raise SystemExit(1 if failed else 0)

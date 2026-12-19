@@ -9,13 +9,14 @@
     assets: [], vulns: [], history: [], cloudDone: {}, patchApproved: {}, agents: [],
     scanHistory: [], riskMarks: {}, rooms: [], roomBoxSizes: {}, orgType: 'company', role: 'admin', wizardDone: false, assignments: {}, diagrams: {}, diagramVersions: [], reportKind: 'simple', reportMask: false, reportLang: null, scanSchedule: 'weekly', scanScope: null, scanDepth: 'full',
     settings: { font: 'normal', contrast: false, motion: false, focus: false } };
-  if (params.get('demo') === '1') { var d = SP.demoData(state.orgType); state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || []; state.wifi = d.wifi; state.intelMeta = d.intelMeta; state.cloudSnapshots = d.cloudSnapshots; state.vlans = d.vlans || []; state.vlanRules = d.vlanRules || []; state.domains = d.domains || []; state.software = d.software || []; state.shadowIt = d.shadowIt || []; state.diagrams = {}; state.demo = true; state.consent = true; state.wizardDone = true; }
+  if (params.get('demo') === '1') { loadDemoData(SP.demoData(state.orgType)); state.consent = true; state.wizardDone = true; }
   state.rooms = state.rooms || []; state.wifi = state.wifi || { aps: [] }; state.intelMeta = state.intelMeta || null; state.intelHandled = state.intelHandled || {}; state.cloudSnapshots = state.cloudSnapshots || []; state.updateFlowDone = state.updateFlowDone || {}; state.roomBoxSizes = state.roomBoxSizes || {}; state.orgType = state.orgType || 'company'; state.tutorialDone = state.tutorialDone || {}; state.guardDone = state.guardDone || {}; state.backupSchedules = state.backupSchedules || []; state.accounts = state.accounts || []; state.vendors = state.vendors || []; state.incidents = state.incidents || []; state.todoMeta = state.todoMeta || {}; state.backupInfo = state.backupInfo || {};
   SP.ensureSync(state);
   state.vlans = state.vlans || []; state.vlanRules = state.vlanRules || [];
   state.domains = state.domains || []; state.software = state.software || [];
-  state.shadowIt = state.shadowIt || []; state.slaDays = state.slaDays || {};
+  state.shadowIt = state.shadowIt || []; state.slaDays = state.slaDays || {}; state.networks = state.networks || []; state.networkSchedules = state.networkSchedules || []; state.vendorAdvisories = state.vendorAdvisories || []; state.vendorSubscriptions = state.vendorSubscriptions || {}; state.vendorMeta = state.vendorMeta || {};
   state.intelSources = state.intelSources || {};
+  state.siteSummaries = state.siteSummaries || []; state.exercises = state.exercises || []; state.responsibility = state.responsibility || {}; state.policiesAdopted = state.policiesAdopted || []; state.updatePref = state.updatePref || {};
   state.scheduleSettings = SP.clampScheduleSettings(state.scheduleSettings || SP.defaultScheduleSettings(state.orgType));
   SP.ensureScheduledScan(state); SP.ensurePopup(state); state.scoreWeights = state.scoreWeights || {};
   if (!state.sync.deviceTypeSet) { state.sync.deviceType = SP.deviceKind(navigator.userAgent, window.innerWidth, 'ontouchstart' in window); }
@@ -124,8 +125,7 @@
         return r.nameKey ? t(r.nameKey) : r.name;
       }));
       if (wizHow === 'demo' && !state.assets.length) {
-        var d = SP.demoData(wizOrg); state.assets = d.assets; state.vulns = d.vulns;
-        state.rooms = d.rooms || state.rooms; state.vlans = d.vlans || []; state.vlanRules = d.vlanRules || []; state.domains = d.domains || []; state.software = d.software || []; state.shadowIt = d.shadowIt || []; state.diagrams = {}; state.demo = true;
+        loadDemoData(SP.demoData(wizOrg));
       }
       save(); render(); startScan();
     });
@@ -332,15 +332,302 @@
       }).join('') + '<p class="muted">' + esc(a.disclaimer) + '</p></div>';
     return html;
   }
+
+  /* ---------- v1.6.0 multi-network + vendor advisory centre ---------- */
+  var vendorMsg = '', multiMsg = '';
+  function ensureMulti() {
+    state.networks = state.networks || [];
+    state.networkSchedules = state.networkSchedules || [];
+    state.vendorAdvisories = state.vendorAdvisories || [];
+    state.vendorSubscriptions = state.vendorSubscriptions || {};
+    state.vendorMeta = state.vendorMeta || {};
+    return state;
+  }
+  function loadDemoData(d) {
+    state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || [];
+    state.wifi = d.wifi; state.intelMeta = d.intelMeta; state.cloudSnapshots = d.cloudSnapshots;
+    state.vlans = d.vlans || []; state.vlanRules = d.vlanRules || [];
+    state.domains = d.domains || []; state.software = d.software || []; state.shadowIt = d.shadowIt || [];
+    state.networks = d.networks || []; state.networkSchedules = d.networkSchedules || [];
+    state.vendorAdvisories = d.vendorAdvisories || [];
+    state.vendorSubscriptions = d.vendorSubscriptions || {};
+    state.diagrams = {}; state.demo = true;
+  }
+  function healthLight(health) { return health === 'red' ? '🔴' : health === 'yellow' ? '🟡' : '🟢'; }
+  function multiNetworkCard(detailed) {
+    ensureMulti();
+    var review = SP.networkReview(state);
+    var vendor = SP.vendorAdvisoryReview(state);
+    var html = '<div class="card"><h2>' + esc(t('multi_title')) + '</h2><p>' + esc(t('multi_desc')) + '</p>' +
+      '<p class="banner">' + esc(t('multi_no_password')) + '</p>' +
+      (multiMsg ? '<p class="msg" role="status">' + esc(multiMsg) + '</p>' : '') +
+      '<div class="stats"><div class="stat"><b>' + (review.aggregateScore === null ? '—' : review.aggregateScore) + '</b>' +
+      esc(t('multi_aggregate')) + '</div><div class="stat"><b>' + review.total + '</b>' + esc(t('multi_title')) +
+      '</div><div class="stat"><b>' + review.uncovered.length + '</b>' + esc(t('multi_uncovered')) +
+      '</div><div class="stat"><b>' + vendor.importantRelevant.length + '</b>' + esc(t('vendor_important')) + '</div></div>';
+    if (review.weakest) {
+      html += '<p class="banner danger"><strong>' + esc(t('multi_weakest')) + '：' +
+        healthLight(review.weakest.health) + ' ' + esc(review.weakest.name) + ' · ' + review.weakest.score +
+        ' · ' + esc(t('multi_coverage')) + ' ' + review.weakest.coveragePct + '%</strong></p>';
+    }
+    html += '<div class="roomgrid">' + review.rows.map(function (r) {
+      var where = [r.site, r.floor, r.roomName].filter(Boolean).join(' · ');
+      return '<button class="btn roomcard' + (diagFilter.mode === 'network' && diagFilter.networkId === r.id ? ' primary' : '') +
+        '" data-network-filter="' + esc(r.id) + '" type="button"><strong>' + healthLight(r.health) + ' ' + esc(r.name) +
+        '</strong><br>' + esc(t('multi_type_' + r.type)) + ' · ' + esc(t('multi_purpose_' + r.purpose)) +
+        '<br>' + esc(t('room_score')) + ' ' + r.score + ' · ' + esc(t('multi_coverage')) + ' ' + r.coveragePct + '%' +
+        '<br>' + r.assetCount + ' ' + esc(t('room_devices')) + ' · ' + r.apCount + ' AP' +
+        (r.ssid ? '<br>SSID: ' + esc(r.ssid) : '') +
+        (r.vlanId ? '<br>VLAN ' + esc(r.vlanId) + ' ' + esc(r.subnet || '') : '') +
+        (where ? '<br>' + esc(where) : '') +
+        '<br>' + esc(t('multi_isolation')) + '：' + esc(t('multi_isolation_' + r.isolation)) +
+        '<br>' + esc(t('multi_collector')) + '：' + esc(t(r.collector ? 'multi_collector_yes' : 'multi_collector_no')) +
+        (r.owner ? '<br>' + esc(t('multi_owner')) + '：' + esc(r.owner) : '') +
+        (r.provider ? '<br>' + esc(t('multi_provider')) + '：' + esc(r.provider) : '') +
+        '</button>';
+    }).join('') + '</div>';
+    if (review.uncovered.length) {
+      html += '<h3>' + esc(t('multi_uncovered')) + '</h3><ul>' + review.uncovered.map(function (r) {
+        return '<li>🔴 <strong>' + esc(r.name) + '</strong> — ' + esc(t('multi_how_join')) + '</li>';
+      }).join('') + '</ul>';
+    }
+    if (review.unassignedAssets.length) {
+      html += '<p class="banner">' + esc(t('multi_unassigned')) + '：' +
+        esc(review.unassignedAssets.map(function (a) { return a.name; }).join('、')) + '</p>';
+    }
+    html += '<h3>' + esc(t('multi_ssid_map')) + '</h3>' +
+      (review.ssidMapping.length ? '<div class="tablewrap"><table><thead><tr><th>SSID</th><th>' +
+        esc(t('multi_name')) + '</th><th>VLAN</th><th>' + esc(t('multi_subnet')) + '</th><th>AP</th><th>' +
+        esc(t('multi_isolation')) + '</th></tr></thead><tbody>' + review.ssidMapping.map(function (r) {
+          return '<tr><td><strong>' + esc(r.ssid) + '</strong>' + (r.mesh ? '<br><span class="tag">' + esc(t('multi_mesh')) + '</span>' : '') +
+            '</td><td>' + esc(r.networkName || '—') + '</td><td>' + esc(r.vlanId || '—') + '</td><td>' +
+            esc(r.subnet || '—') + '</td><td>' + r.apCount + '</td><td>' + esc(t('multi_isolation_' + r.isolation)) +
+            (r.warning ? '<br><span class="tag high">' + esc(t('multi_warning_isolation')) + '</span>' : '') +
+            '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p>—</p>');
+    if (detailed) {
+      html += '<div class="grid2"><div class="field"><label>' + esc(t('multi_filter')) + '</label>' +
+        '<select id="networkFilterSel"><option value="">' + esc(t('multi_filter_all')) + '</option>' +
+        review.rows.map(function (r) {
+          return '<option value="' + esc(r.id) + '"' +
+            (diagFilter.mode === 'network' && diagFilter.networkId === r.id ? ' selected' : '') + '>' +
+            esc(r.name) + ' · ' + r.score + '</option>';
+        }).join('') + '</select></div>' +
+        '<div class="field"><label>' + esc(t('multi_ssid_filter')) + '</label>' +
+        '<select id="ssidFilterSel"><option value="">' + esc(t('multi_ssid_all')) + '</option>' +
+        review.ssidMapping.map(function (r) {
+          return '<option value="' + esc(r.ssid) + '"' +
+            (diagFilter.mode === 'ssid' && diagFilter.ssid === r.ssid ? ' selected' : '') + '>' +
+            esc(r.ssid) + ' · ' + r.apCount + ' AP</option>';
+        }).join('') + '</select></div></div>';
+      if (state.mode === 'advanced') {
+        html += '<h3>' + esc(t('multi_add')) + '</h3><form id="networkForm"><div class="grid2">' +
+          '<div class="field"><label>' + esc(t('multi_name')) + '</label><input name="name" required></div>' +
+          '<div class="field"><label>' + esc(t('multi_type')) + '</label><select name="type">' +
+          SP.NETWORK_TYPES.map(function (x) { return '<option value="' + x + '">' + esc(t('multi_type_' + x)) + '</option>'; }).join('') + '</select></div>' +
+          '<div class="field"><label>' + esc(t('multi_site')) + '</label><input name="site"></div>' +
+          '<div class="field"><label>' + esc(t('multi_floor')) + '</label><input name="floor"></div>' +
+          '<div class="field"><label>' + esc(t('multi_room')) + '</label><input name="roomName"></div>' +
+          '<div class="field"><label>VLAN</label><input name="vlanId" inputmode="numeric"></div>' +
+          '<div class="field"><label>' + esc(t('multi_subnet')) + '</label><input name="subnet" placeholder="10.10.20.0/24"></div>' +
+          '<div class="field"><label>SSID</label><input name="ssid"></div>' +
+          '<div class="field"><label>' + esc(t('multi_purpose')) + '</label><select name="purpose">' +
+          SP.NETWORK_PURPOSES.map(function (x) { return '<option value="' + x + '">' + esc(t('multi_purpose_' + x)) + '</option>'; }).join('') + '</select></div>' +
+          '<div class="field"><label>' + esc(t('multi_owner')) + '</label><input name="owner"></div>' +
+          '<div class="field"><label>' + esc(t('multi_isolation')) + '</label><select name="isolation">' +
+          SP.NETWORK_ISOLATION.map(function (x) { return '<option value="' + x + '">' + esc(t('multi_isolation_' + x)) + '</option>'; }).join('') + '</select></div>' +
+          '<div class="field"><label>' + esc(t('multi_provider')) + '</label><input name="provider"></div></div>' +
+          '<label class="check"><input type="checkbox" name="reachesInternal"> <span>' + esc(t('multi_reaches_internal')) + '</span></label>' +
+          '<label class="check"><input type="checkbox" name="collector"> <span>' + esc(t('multi_collector_yes')) + '</span></label>' +
+          '<button class="btn primary" type="submit">' + esc(t('multi_save')) + '</button></form>' +
+          '<div>' + review.rows.map(function (r) {
+            return '<p><strong>' + esc(r.name) + '</strong> <button class="btn" data-network-delete="' + esc(r.id) +
+              '" type="button">' + esc(t('multi_delete')) + '</button></p>';
+          }).join('') + '</div>' +
+          '<button class="btn" id="networkCsvExport" type="button">' + esc(t('multi_export_csv')) + '</button>' +
+          '<button class="btn" id="networkCsvImportBtn" type="button">' + esc(t('multi_import_csv')) + '</button>' +
+          '<input type="file" id="networkFileInput" accept=".csv,text/csv" hidden>';
+      }
+    }
+    return html + '</div>';
+  }
+  function networkScheduleCard() {
+    ensureMulti();
+    var rows = SP.networkScheduleReview(state);
+    return '<div class="card"><h2>' + esc(t('multi_schedule_title')) + '</h2><p>' + esc(t('multi_schedule_desc')) + '</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>' + esc(t('multi_name')) + '</th><th>' +
+      esc(t('sched_title')) + '</th><th>' + esc(t('multi_schedule_next')) + '</th><th>' +
+      esc(t('multi_schedule_last')) + '</th><th>' + esc(t('multi_collector')) + '</th><th></th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr><td><strong>' + esc(r.networkName) + '</strong>' +
+          (r.missed ? '<br><span class="tag critical">🔴 ' + esc(t('sched_status_missed')) + '</span>' : '') +
+          '</td><td>' + esc(t('sched_freq_' + r.freq)) + ' ' + esc(r.time) + '</td><td>' +
+          esc(r.nextRun ? new Date(r.nextRun).toLocaleString() : '—') + '</td><td>' +
+          esc(r.lastSuccess ? new Date(r.lastSuccess).toLocaleString() : '—') + '</td><td>' +
+          esc(t(r.collector ? 'multi_collector_yes' : 'multi_collector_no')) +
+          (r.uncovered ? '<br>' + esc(t('multi_how_join')) : '') +
+          '</td><td><button class="btn primary" data-network-run="' + esc(r.networkId) + '" type="button">' +
+          esc(t('multi_schedule_run')) + '</button></td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+  }
+  function vendorCard() {
+    ensureMulti();
+    var review = SP.vendorAdvisoryReview(state);
+    var plan = SP.vendorFetchPlan(state);
+    var html = '<div class="card"><h2>' + esc(t('vendor_title')) + '</h2><p>' + esc(t('vendor_desc')) + '</p>' +
+      '<p class="banner">' + esc(t('vendor_no_upload')) + ' · ' + esc(t('vendor_fetch_plan')) + '：' +
+      esc(t('vendor_next')) + ' ' + esc(plan.nextRun ? new Date(plan.nextRun).toLocaleString() : '—') +
+      ' · ' + plan.sourceIntervalSec + 's</p>' +
+      (vendorMsg ? '<p class="msg" role="status">' + esc(vendorMsg) + '</p>' : '') +
+      '<h3>' + esc(t('vendor_recommended')) + '</h3><div class="roomgrid">' +
+      review.recommendations.map(function (r) {
+        var v = r.vendor;
+        return '<div class="action"><h3>' + esc(v.name) + '</h3><p>' + esc(t(r.reasonKey)) +
+          (r.matchedTerms.length ? '：' + esc(r.matchedTerms.join(', ')) : '') + '</p>' +
+          '<p><span class="tag ' + (v.connected ? 'low' : 'high') + '">' + esc(t('vendor_status_' + v.status)) + '</span></p>' +
+          '<p>' + esc(t('vendor_route')) + '：' + esc(t('vendor_route_' + v.route)) + '<br>' +
+          esc(t('vendor_licence')) + '：' + esc(v.licence) + '</p>' +
+          '<p><a href="' + esc(v.officialUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(t('vendor_official')) + '</a>' +
+          (v.feedUrl ? ' · <a href="' + esc(v.feedUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(t('vendor_feed')) + '</a>' : '') +
+          ' · <a href="' + esc(v.subscriptionUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(t('vendor_subscribe')) + '</a></p>' +
+          '<label class="check"><input type="checkbox" data-vendor-subscribe="' + esc(v.id) + '"' +
+          (r.subscribed ? ' checked' : '') + '> <span>' + esc(t('vendor_subscribed')) + '</span></label></div>';
+      }).join('') + '</div>' +
+      '<h3>' + esc(t('vendor_relevant')) + '（' + review.relevantCount + '）</h3>';
+    if (!review.relevant.length) html += '<p>' + esc(t('vendor_none')) + '</p>';
+    html += review.relevant.map(function (x) {
+      var a = x.advisory;
+      return '<div class="action ' + a.severity + '"><h3>' + esc(a.title) +
+        (a.demo ? ' <span class="tag demo">' + esc(t('demo_tag')) + '</span>' : '') +
+        ' <span class="tag ' + a.severity + '">' + esc(t('sev_' + a.severity)) + '</span></h3>' +
+        '<p>' + esc(t('vendor_source_date')) + '：' + esc(a.source) + ' · ' + esc(a.date || '—') +
+        (a.fixedVersion ? '<br>' + esc(t('vendor_fixed_version')) + '：' + esc(a.fixedVersion) : '') +
+        (a.url ? '<br><a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">' + esc(t('vendor_official_link')) + '</a>' : '') + '</p><ul>' +
+        x.matches.map(function (m) {
+          return '<li><strong>' + esc(m.assetName) + '</strong> — ' +
+            esc(t(m.status === 'affected' ? 'vendor_affected' : m.status === 'confirm' ? 'vendor_confirm_model' : 'vendor_fixed_or_newer')) +
+            ' · ' + esc(t('vendor_current_version')) + ' ' + esc(m.currentVersion || '—') +
+            ' · ' + esc(m.confidence) + '</li>';
+        }).join('') + '</ul></div>';
+    }).join('');
+    html += '<h3>' + esc(t('vendor_import_title')) + '</h3><p class="muted">' + esc(t('vendor_import_desc')) + '</p>' +
+      '<div class="field"><label>' + esc(t('vendor_title')) + '</label><select id="vendorImportSelect">' +
+      SP.VENDOR_REGISTRY.map(function (v) { return '<option value="' + v.id + '">' + esc(v.name) + '</option>'; }).join('') +
+      '</select></div><div class="field"><label>' + esc(t('vendor_import_title')) + '</label>' +
+      '<textarea id="vendorImportText" rows="5"></textarea></div>' +
+      '<button class="btn primary" id="vendorImportBtn" type="button">' + esc(t('vendor_import_btn')) + '</button>' +
+      '<button class="btn" id="vendorImportFileBtn" type="button">' + esc(t('vendor_import_file')) + '</button>' +
+      '<input type="file" id="vendorFileInput" accept=".xml,.rss,.atom,.json,.csv,.txt" hidden>' +
+      '<details><summary>' + esc(t('vendor_all_registry')) + '</summary><div class="tablewrap"><table><thead><tr><th>' +
+      esc(t('vendor_title')) + '</th><th>' + esc(t('vendor_route')) + '</th><th>' + esc(t('vendor_official')) +
+      '</th><th>' + esc(t('vendor_licence')) + '</th></tr></thead><tbody>' +
+      SP.VENDOR_REGISTRY.map(function (v) {
+        return '<tr><td><strong>' + esc(v.name) + '</strong><br><span class="tag ' + (v.connected ? 'low' : 'high') + '">' +
+          esc(t('vendor_status_' + v.status)) + '</span></td><td>' + esc(v.feedType || v.subscriptionType) +
+          '<br>' + esc(t('vendor_route_' + v.route)) + '</td><td><a href="' + esc(v.officialUrl) +
+          '" target="_blank" rel="noopener noreferrer">' + esc(t('vendor_official')) + '</a>' +
+          (v.feedUrl ? '<br><a href="' + esc(v.feedUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(t('vendor_feed')) + '</a>' : '') +
+          '<br><a href="' + esc(v.subscriptionUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(t('vendor_subscribe')) + '</a></td><td>' +
+          esc(v.licence) + '<br>' + esc(v.verifiedAt) + '</td></tr>';
+      }).join('') + '</tbody></table></div></details></div>';
+    return html;
+  }
+  function bindMultiVendor() {
+    ensureMulti();
+    Array.prototype.forEach.call(document.querySelectorAll('[data-network-filter]'), function (b) {
+      b.addEventListener('click', function () {
+        diagFilter = { mode: 'network', networkId: b.getAttribute('data-network-filter') };
+        if (tab !== 'network') tab = 'network';
+        render();
+      });
+    });
+    var nf = $('networkFilterSel');
+    if (nf) nf.addEventListener('change', function () {
+      diagFilter = nf.value ? { mode: 'network', networkId: nf.value } : { mode: 'all' }; render();
+    });
+    var sf = $('ssidFilterSel');
+    if (sf) sf.addEventListener('change', function () {
+      diagFilter = sf.value ? { mode: 'ssid', ssid: sf.value } : { mode: 'all' }; render();
+    });
+    var form = $('networkForm');
+    if (form) form.addEventListener('submit', function (ev) {
+      ev.preventDefault(); var fd = new FormData(form);
+      SP.addNetwork(state, { name: fd.get('name'), type: fd.get('type'), site: fd.get('site'),
+        floor: fd.get('floor'), roomName: fd.get('roomName'), vlanId: fd.get('vlanId'),
+        subnet: fd.get('subnet'), ssid: fd.get('ssid'), purpose: fd.get('purpose'),
+        owner: fd.get('owner'), isolation: fd.get('isolation'), provider: fd.get('provider'),
+        reachesInternal: !!fd.get('reachesInternal'), collector: !!fd.get('collector') });
+      state.diagrams = {}; multiMsg = t('ops_msg_ok'); render();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-network-delete]'), function (b) {
+      b.addEventListener('click', function () {
+        SP.deleteNetwork(state, b.getAttribute('data-network-delete'));
+        state.diagrams = {}; render();
+      });
+    });
+    var exp = $('networkCsvExport');
+    if (exp) exp.addEventListener('click', function () {
+      var rows = SP.stripSecrets(SP.networkCsvRows(state));
+      download('shieldposture-networks.csv', rows.map(function (r) {
+        return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
+      }).join('\n'), 'text/csv');
+    });
+    var impBtn = $('networkCsvImportBtn'), impFile = $('networkFileInput');
+    if (impBtn && impFile) impBtn.addEventListener('click', function () { impFile.click(); });
+    if (impFile) impFile.addEventListener('change', function () {
+      var file = impFile.files[0]; if (!file) return;
+      file.text().then(function (text) {
+        var result = SP.applyNetworkImport(state, SP.parseNetworkCSV(text));
+        state.diagrams = {}; multiMsg = t('multi_import_done') + ': +' + result.added + ' / ' + result.updated;
+        render();
+      }).catch(function () { multiMsg = t('err_import'); render(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-network-run]'), function (b) {
+      b.addEventListener('click', function () {
+        var result = SP.runNetworkScheduledScan(state, b.getAttribute('data-network-run'));
+        opsMsg = t('sched_status_ok') + ' · ' + result.network.name + ' · ' + result.network.score;
+        render();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-vendor-subscribe]'), function (c) {
+      c.addEventListener('change', function () {
+        state.vendorSubscriptions[c.getAttribute('data-vendor-subscribe')] = c.checked; save();
+      });
+    });
+    function importVendor(text, filename) {
+      var vendorId = $('vendorImportSelect') ? $('vendorImportSelect').value : '';
+      var incoming = SP.parseVendorAdvisoryImport(text, vendorId, filename);
+      state.vendorAdvisories = SP.mergeVendorAdvisories(state.vendorAdvisories, incoming);
+      state.vendorMeta.lastChecked = new Date().toISOString();
+      vendorMsg = t('vendor_import_done') + ': ' + incoming.length;
+      render();
+    }
+    var vib = $('vendorImportBtn');
+    if (vib) vib.addEventListener('click', function () {
+      try { importVendor($('vendorImportText').value, 'manual.txt'); }
+      catch (e) { vendorMsg = t('err_import'); render(); }
+    });
+    var vfb = $('vendorImportFileBtn'), vfile = $('vendorFileInput');
+    if (vfb && vfile) vfb.addEventListener('click', function () { vfile.click(); });
+    if (vfile) vfile.addEventListener('change', function () {
+      var file = vfile.files[0]; if (!file) return;
+      file.text().then(function (text) { importVendor(text, file.name); })
+        .catch(function () { vendorMsg = t('err_import'); render(); });
+    });
+  }
+
   function viewHome() {
-    return centreCard() + '<div class="card scan-hero"><button class="btn primary scan-big" id="scanBigBtn" type="button">' +
+    var empty = !state.assets.length;
+    return (empty ? onboardingCard() : '') + '<p class="muted ux-hint">' + esc(t('ux_home_hint')) + '</p>' + scoreCard() +
+      '<div class="card scan-hero"><button class="btn primary scan-big" id="scanBigBtn" type="button">' +
       esc(t('scan_big_btn')) + '</button><p>' + esc(t('scan_big_desc')) + '</p>' +
-      '<p class="muted">' + esc(t('scan_honest')) + '</p></div>' +
-      '<div class="card"><h2>' + esc(t('step1')) + '</h2><p>' + esc(t('step1_desc')) + '</p>' +
-      '<button class="btn primary" id="demoBtn" type="button">' + esc(t('btn_demo')) + '</button>' +
-      '<button class="btn" id="importBtn" type="button">' + esc(t('btn_import')) + '</button>' +
-      '<button class="btn" id="addBtn" type="button">' + esc(t('btn_add_asset')) + '</button></div>' +
-      scoreCard() + todoCard(5) + advisorCard() + intelCard() + trafficCard() + top3Card() + glossaryCard();
+      '<p class="muted">' + esc(t('scan_honest')) + '</p></div>' + top3Card() +
+      (empty ? '<div class="card"><h2>' + esc(t('step1')) + '</h2><p>' + esc(t('ux_empty_next')) + '</p>' +
+      '<button class="btn primary big" id="demoBtn" type="button">' + esc(t('btn_demo')) + '</button>' +
+      '<button class="btn big" id="importBtn" type="button">' + esc(t('btn_import')) + '</button>' +
+      '<button class="btn big" id="addBtn" type="button">' + esc(t('btn_add_asset')) + '</button></div>' : '') +
+      '<details class="card ux-more"><summary>' + esc(t('ux_more')) + '</summary>' +
+      onboardingCard('More') + centreCard() + multiNetworkCard(false) + todoCard(5) + advisorCard() + intelCard() + trafficCard() + glossaryCard() + '</details>';
   }
 
   var assetQuery = '', assetPage = 1;
@@ -399,7 +686,7 @@
   function viewScan() {
     var html = '<div class="card scan-hero"><button class="btn primary scan-big" id="scanBigBtn" type="button">' +
       esc(t('scan_big_btn')) + '</button><p>' + esc(t('scan_big_desc')) + '</p>' +
-      '<p class="muted">' + esc(t('scan_honest')) + '</p></div>';
+      '<p class="muted">' + esc(t('scan_honest')) + '</p></div>' + checklistCard();
     if (state.mode === 'advanced') {
       html += '<div class="card"><h2>' + esc(t('scan_advanced')) + '</h2>' +
         '<div class="field"><label>' + esc(t('scan_depth')) + '</label><select id="scanDepthSel">' +
@@ -502,6 +789,81 @@
           esc((r.site ? r.site + ' · ' : '') + (r.floor ? r.floor + ' · ' : '') + r.name) + '</option>';
       }).join('');
   }
+
+  var healthRoom = '', healthVlan = '', replibQuery = '';
+  function bandLight(b) { return b === 'red' || b === 'critical' || b === 'poor' ? '🔴' : (b === 'yellow' || b === 'fair' || b === 'unknown' ? '🟡' : '🟢'); }
+  function healthCard() {
+    var h = SP.healthReview(state, { roomId: healthRoom, vlanId: healthVlan });
+    var rooms = SP.effectiveRooms(state);
+    var vlans = []; state.assets.forEach(function (a) { if (a.vlanId && vlans.indexOf(String(a.vlanId)) < 0) vlans.push(String(a.vlanId)); });
+    function pct(v) { return v == null ? '—' : v + '%'; }
+    var cards = h.worst10.map(function (r) {
+      var ep = r.endpoint, pi = r.patch;
+      return '<article class="healthcard"><h3>' + bandLight(r.band) + ' ' + esc(r.name) + ' · ' + r.score + '</h3>' +
+        '<p class="muted">' + esc(r.os) + ' ' + esc(r.version) + (r.roomName ? ' · ' + esc(r.roomName) : '') + (r.vlanId ? ' · VLAN ' + esc(r.vlanId) : '') + '</p><ul>' +
+        '<li>' + bandLight(ep.band) + ' ' + esc(t('endpoint_title')) + '：' + esc(ep.product || t('f_endpoint_missing')) +
+        (ep.edr ? ' · ' + esc(t('endpoint_edr')) : '') + '<br>' + esc(t('endpoint_realtime')) + '：' + esc(ep.realtime === true ? t('opt_yes') : (ep.realtime === false ? t('opt_no') : t('opt_unknown'))) +
+        ' · ' + esc(t('endpoint_defs')) + '：' + esc(ep.definitionsDate || '—') +
+        (ep.licenceUntil ? ' · ' + esc(t('endpoint_licence')) + '：' + esc(ep.licenceUntil) : '') + '</li>' +
+        '<li>' + bandLight(pi.band) + ' ' + esc(t('patch_last')) + '：' + esc(pi.lastDate || t('patch_unknown')) +
+        (pi.daysAgo != null ? ' (' + pi.daysAgo + ' ' + esc(t('patch_days_ago')) + ')' : '') +
+        (pi.history.length ? '<br>' + esc(t('patch_timeline')) + '：' + pi.history.slice(0, 5).map(function (p) { return esc(p.date + ' ' + (p.id || p.title)); }).join('；') : '') + '</li>' +
+        '<li>' + esc(t('health_disk')) + ' ' + pct(r.diskFreePct) + ' · ' + esc(t('health_memory')) + ' ' + pct(r.memoryPct) +
+        ' · ' + esc(t('health_cpu')) + ' ' + pct(r.cpuPct) + ' · ' + esc(t('health_battery')) + ' ' + pct(r.batteryHealthPct) +
+        ' · ' + esc(t('health_uptime')) + ' ' + (r.uptimeDays == null ? '—' : r.uptimeDays) + '</li>' +
+        '<li>' + esc(t('health_backup')) + '：' + esc(r.backup === true ? t('opt_yes') : (r.backup === false ? t('opt_no') : t('opt_unknown'))) +
+        (r.supportUntil ? ' · ' + esc(t('health_support')) + '：' + esc(r.supportUntil) : '') + '</li></ul>' +
+        (r.factors.length ? '<p><strong>' + esc(t('health_deductions')) + '：</strong>' + r.factors.map(function (f) {
+          return esc(t('f_' + f.code) || f.code) + ' −' + f.points; }).join('；') + '</p>' : '') + '</article>';
+    }).join('');
+    return '<div class="card"><h2>' + esc(t('health_title')) + '</h2><p class="muted">' + esc(t('health_desc')) + '</p>' +
+      '<div class="stats"><div class="stat"><b>' + (h.endpointCoveragePct == null ? '—' : h.endpointCoveragePct + '%') + '</b>' + esc(t('health_coverage')) + ' (' + h.endpointCovered + '/' + h.total + ')</div>' +
+      '<div class="stat"><b>' + h.noEndpoint.length + '</b>' + esc(t('health_no_endpoint')) + '</div>' +
+      '<div class="stat"><b>' + h.patchStale.length + '</b>' + esc(t('health_patch_stale')) + '</div></div>' +
+      '<div class="grid2"><div class="field"><label>' + esc(t('health_filter_room')) + '</label><select id="healthRoomSel"><option value="">' + esc(t('health_all')) + '</option>' +
+      rooms.map(function (r) { return '<option value="' + esc(r.id) + '"' + (healthRoom === r.id ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label>' + esc(t('health_filter_vlan')) + '</label><select id="healthVlanSel"><option value="">' + esc(t('health_all')) + '</option>' +
+      vlans.map(function (v) { return '<option value="' + esc(v) + '"' + (healthVlan === v ? ' selected' : '') + '>VLAN ' + esc(v) + '</option>'; }).join('') + '</select></div></div>' +
+      (h.rows.length ? '<h3>' + esc(t('health_worst')) + '</h3><div class="healthgrid">' + cards + '</div>'
+        : '<p class="banner">' + esc(t('health_empty')) + ' ' + esc(t('ux_empty_next')) + '</p>') + '</div>';
+  }
+  function checklistCard() {
+    var c = SP.comprehensiveChecklist(state);
+    return '<div class="card"><h2>' + esc(t('checklist_title')) + ' · ' + esc(t('checklist_coverage')) + ' ' + c.pct + '% (' + c.covered + '/' + c.total + ')</h2>' +
+      '<p class="muted">' + esc(t('checklist_desc')) + '</p><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + c.pct + '"><div style="width:' + c.pct + '%"></div></div><ul class="checklist">' +
+      c.items.map(function (i) {
+        return '<li>' + (i.covered ? '🟢 ' + esc(t('checklist_covered')) : '🔴 ' + esc(t('checklist_uncovered'))) +
+          ' <strong>' + esc(t('checklist_' + i.id)) + '</strong>' +
+          (i.covered ? '' : '<br><span class="muted">' + esc(t(i.how)) + '</span>') + '</li>';
+      }).join('') + '</ul></div>';
+  }
+  function auditCard() {
+    var pack = SP.auditPack(state, { mask: state.reportMask });
+    return '<div class="card"><h2>' + esc(t('audit_title')) + '</h2><p class="banner">' + esc(t('audit_desc')) + '</p>' +
+      '<p>' + esc(t('health_coverage')) + '：' + (pack.evidence.endpointCoveragePct == null ? '—' : pack.evidence.endpointCoveragePct + '%') +
+      ' · ' + esc(t('audit_checksum')) + '：<code>' + esc(pack.checksum) + '</code> · ' + esc(pack.generatedAt) + '</p>' +
+      '<button class="btn primary" id="auditExportBtn" type="button">' + esc(t('audit_export')) + '</button>' +
+      '<h3>' + esc(t('audit_controls')) + '</h3><div class="tablewrap"><table><tbody>' +
+      pack.controls.map(function (c) {
+        return '<tr><td>' + esc(c.framework) + '</td><td>' + esc(c.control) + '</td><td>' + (c.status === 'met' ? '🟢' : (c.status === 'partial' ? '🟡' : '🔴')) + ' ' + esc(c.status) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<h3>' + esc(t('audit_sample')) + '</h3><ul>' + pack.sample.map(function (x) {
+        return '<li>' + esc(x.name) + ' · ' + x.score + ' · ' + esc(x.endpoint || '—') + ' · ' + esc(t('patch_last')) + ' ' + esc(x.lastPatchDate || '—') + '</li>';
+      }).join('') + '</ul><h3>' + esc(t('audit_findings')) + '</h3><p class="muted">' + pack.findings.length + ' · ' + esc(t('assign_owner')) + ' / ' + esc(t('assign_due')) + '</p></div>';
+  }
+  function replibCard() {
+    var recs = SP.searchReports(state, replibQuery, '');
+    return '<div class="card"><h2>' + esc(t('replib_title')) + '</h2><p class="muted">' + esc(t('replib_desc')) + '</p>' +
+      '<ul>' + SP.REPORT_TYPES.map(function (k) {
+        return '<li><strong>' + esc(t('rep_' + k)) + '</strong> — ' + esc(t('replib_audience')) + '：' + esc(t('aud_' + k)) + '</li>';
+      }).join('') + '</ul>' +
+      '<div class="field"><label>' + esc(t('replib_search')) + '</label><input type="search" id="replibSearch" value="' + esc(replibQuery) + '"></div>' +
+      '<div class="field"><label>' + esc(t('replib_retention')) + '</label><input type="number" id="replibRetention" min="30" max="3650" value="' + esc(state.reportRetentionDays || 365) + '"></div>' +
+      '<button class="btn primary" id="replibSaveBtn" type="button">' + esc(t('replib_save')) + '</button>' +
+      (recs.length ? '<ul>' + recs.map(function (r) {
+        return '<li>' + esc(r.generatedAt.slice(0, 10)) + ' · ' + esc(t('rep_' + r.type) || r.type) + ' · ' + esc(r.storage) + ' · ' + esc(r.checksum) + (r.masked ? ' · 🔒' : '') + '</li>';
+      }).join('') + '</ul>' : '<p class="muted">' + esc(t('replib_empty')) + '</p>') + '</div>';
+  }
   function viewAssets() {
     var unassigned = state.assets.filter(function (a) { return !SP.assetRoomId(state, a); }).length;
     var found = SP.searchAssets(state, assetQuery, assetPage, 20); assetPage = found.page;
@@ -517,7 +879,7 @@
       '<div class="field"><label>' + esc(t('room_assign_selected')) + '</label>' +
       '<select id="bulkRoomSel">' + roomOptions('') + '</select></div>' +
       '<button class="btn primary" id="bulkAssignBtn" type="button">' + esc(t('room_assign')) + '</button>' +
-      assetTable(state.mode === 'advanced', found.items) + '</div>';
+      assetTable(state.mode === 'advanced', found.items) + '</div>' + healthCard() + labelsCard();
   }
 
   function viewVulns() {
@@ -798,7 +1160,7 @@
           return '<li>' + esc(v.date.slice(0, 16).replace('T', ' ')) + ' — ' + esc(v.who) + '：' + esc(v.what) + '</li>';
         }).join('') + '</ul>';
     }
-    return html + '</div>';
+    return multiNetworkCard(true) + html + '</div>';
   }
 
   function viewCloud() {
@@ -823,6 +1185,7 @@
     var html = '<div class="card"><h2>' + esc(t('ai_title')) + '</h2><p class="muted">' + esc(t('ai_desc')) + '</p>' +
       '<button class="btn primary" id="aiLocalBtn" type="button">' + esc(t('ai_local_btn')) + '</button>' +
       '<div id="aiResult">' + aiResult + '</div></div>';
+    html += ai18Cards();
     html += '<div class="card"><h2>' + esc(t('ai_agents')) + '</h2>';
     SP.AI_PROVIDERS.forEach(function (p) {
       html += '<p><strong>' + esc(p.name) + '</strong> <span class="tag">' + esc(t('ai_kind_' + p.kind)) + '</span> ' +
@@ -930,6 +1293,33 @@
             '：' + esc(m.reason) + ' (' + esc(m.date) + ')</li>';
         }).join('') + '</ul>';
     }
+    html += '<h2>' + esc(lt('rep_multi_network')) + '</h2><p>' + esc(lt('multi_aggregate')) + '：' +
+      (d.networks.aggregateScore === null ? '—' : d.networks.aggregateScore) +
+      (d.networks.weakest ? ' · ' + esc(lt('multi_weakest')) + '：' + esc(d.networks.weakest.name) + ' ' + d.networks.weakest.score : '') +
+      '</p><ul>' + d.networks.rows.map(function (r) {
+        return '<li><strong>' + esc(r.name) + '</strong> — ' + esc(lt('multi_type_' + r.type)) + ' · ' +
+          esc(lt('multi_purpose_' + r.purpose)) + ' · ' + esc(lt('room_score')) + ' ' + r.score +
+          ' · ' + esc(lt('multi_coverage')) + ' ' + r.coveragePct + '% · ' + r.assetCount + ' ' +
+          esc(lt('room_devices')) + ' · ' + r.apCount + ' AP' +
+          (r.ssid ? ' · SSID ' + esc(r.ssid) : '') + (r.vlanId ? ' · VLAN ' + esc(r.vlanId) + ' ' + esc(r.subnet || '') : '') +
+          ' · ' + esc(lt('multi_isolation')) + '：' + esc(lt('multi_isolation_' + r.isolation)) +
+          (r.uncovered ? ' · 🔴 ' + esc(lt('multi_uncovered')) + ' — ' + esc(lt('multi_how_join')) : '') + '</li>';
+      }).join('') + '</ul><h3>' + esc(lt('multi_ssid_map')) + '</h3><ul>' +
+      d.networks.ssidMapping.map(function (r) {
+        return '<li>' + esc(r.ssid) + ' → ' + esc(r.networkName || '—') + ' · VLAN ' + esc(r.vlanId || '—') +
+          ' · ' + esc(r.subnet || '—') + ' · ' + r.apCount + ' AP' +
+          (r.warning ? ' · ⚠️ ' + esc(lt('multi_warning_isolation')) : '') + '</li>';
+      }).join('') + '</ul>';
+    html += '<h2>' + esc(lt('rep_vendor_advisories')) + '</h2><p>' + esc(lt('vendor_no_upload')) + '</p>' +
+      (d.vendorAdvisories.relevant.length ? '<ul>' + d.vendorAdvisories.relevant.map(function (x) {
+        var a = x.advisory;
+        return '<li><strong>' + esc(a.title) + '</strong> [' + esc(lt('sev_' + a.severity)) + '] · ' +
+          esc(a.source) + ' · ' + esc(a.date || '—') +
+          (a.fixedVersion ? ' · ' + esc(lt('vendor_fixed_version')) + ' ' + esc(a.fixedVersion) : '') +
+          (a.url ? '<br>' + esc(a.url) : '') + '<br>' + x.matches.map(function (m) {
+            return esc(m.assetName) + ' (' + esc(m.currentVersion || '—') + ', ' + esc(m.status) + ')';
+          }).join('、') + '</li>';
+      }).join('') + '</ul>' : '<p>' + esc(lt('vendor_none')) + '</p>');
     html += '<h2>' + esc(lt('rep_ops')) + '</h2><ul>' +
       '<li>' + esc(lt('rep_coverage')) + ': ' + (d.ops.coverage.pct === null ? '—' : d.ops.coverage.pct + '%') +
       ' (' + d.ops.coverage.covered + '/' + d.ops.coverage.total + ')</li>' +
@@ -973,6 +1363,14 @@
         return '<li>' + esc(lt('score_action_' + x.action)) + ' · ' + esc(lt('score_gain')) + ' ' +
           x.estimatedGain + ' · ' + esc(lt('score_projected')) + ' ' + x.projectedScore + '</li>';
       }).join('') + '</ol><p class="muted">' + esc(lt('rep_score_method')) + '：' + esc(lt('score_method_note')) + '</p>';
+    html += '<h2>' + esc(lt('rep_health_table')) + '</h2><ul>' + d.deviceHealth.rows.map(function (r) {
+      return '<li>' + esc(r.name) + ' · ' + r.score + ' · ' + esc(lt('endpoint_title')) + '：' + esc(r.endpoint.product || '—') +
+        ' · ' + esc(lt('patch_last')) + '：' + esc(r.patch.lastDate || '—') +
+        (r.factors.length ? ' · ' + r.factors.map(function (f) { return esc(lt('f_' + f.code) || f.code) + ' −' + f.points; }).join('；') : '') + '</li>';
+    }).join('') + '</ul><p>' + esc(lt('health_coverage')) + '：' + (d.deviceHealth.endpointCoveragePct == null ? '—' : d.deviceHealth.endpointCoveragePct + '%') + '</p>';
+    html += '<h2>' + esc(lt('rep_checklist')) + ' · ' + d.checklist.pct + '%</h2><ul>' + d.checklist.items.map(function (i) {
+      return '<li>' + (i.covered ? '🟢' : '🔴') + ' ' + esc(lt('checklist_' + i.id)) + '</li>'; }).join('') + '</ul>';
+    html += '<h2>' + esc(lt('rep_audit')) + '</h2><p>' + esc(lt('audit_desc')) + '<br>' + esc(lt('audit_checksum')) + '：' + esc(d.audit.checksum) + '</p>';
     html += '<h2>' + esc(lt('rep_limitations')) + '</h2><ul>' + d.uncovered.map(function (u) {
       return '<li>' + esc(lt('scan_cat_' + u.category)) + '：' + esc(lt('scan_reason_' + u.reason)) + '</li>';
     }).join('') + '</ul>' + demoMark;
@@ -1005,6 +1403,8 @@
       '<button class="btn" id="importBtn" type="button">' + esc(t('btn_import')) + '</button></div>' +
       '<div class="card"><h2>' + esc(t('rep_preview')) + '</h2><div id="reportPreview">' +
       reportHtml(state.reportKind) + '</div></div>';
+    html += auditCard() + replibCard() + checklistCard() + healthCard();
+    html += sharePackCard() + workOrderCard() + offlinePackCard();
     var hist = state.history.slice(-30);
     html += '<div class="card"><h2>' + esc(t('history_title')) + '</h2>' +
       (hist.length ? '<ul>' + hist.map(function (h) { return '<li>' + esc(h.date) + '：' + h.score + '</li>'; }).join('') + '</ul>'
@@ -1031,7 +1431,7 @@
           esc(t(SP.orgRoleKey(state.orgType, r))) + '</option>';
       }).join('') + '</select></div><p class="muted">' + esc(t('internal_note')) + '</p>' +
       chk('contrast', 'set_contrast') + chk('motion', 'set_motion') + chk('focus', 'set_focus') +
-      '<p class="muted">' + esc(t('no_ads_note')) + '</p></div>';
+      '<p class="muted">' + esc(t('no_ads_note')) + '</p></div>' + a11yCard();
   }
 
   
@@ -1171,6 +1571,7 @@
           (r.budgetHKD ? ' · HK$' + r.budgetHKD.toLocaleString() : '') + '</li>';
       }).join('') + '</ul></div>';
     html += '<div class="card"><h2>' + esc(t('guard_compliance')) + '</h2><p>' + esc(t('guard_compliance_desc')) + '</p>' + checklist(comp.items, 'comp_') + '</div>';
+    html += governanceCards();
     html += '<div class="card"><h2>' + esc(t('guard_trend')) + '</h2><p>' + esc(t('guard_trend_desc')) + '</p>' + trendSvg() + '</div>';
     html += '<div class="card"><h2>' + esc(t('guard_vendor')) + '</h2><p>' + esc(t('guard_vendor_desc')) + '</p>' +
       (vend.vendors.length ? '<ul>' + vend.vendors.map(function (v) {
@@ -1239,7 +1640,7 @@
       ['Red Hat Security', 'https://access.redhat.com/security/updates'],
       ['HKCERT', 'https://www.hkcert.org/']
     ];
-    return webappCard() + '<div class="card"><h2>' + esc(t('help_title')) + '</h2><ul>' +
+    return collectorGuideCard() + webappCard() + '<div class="card"><h2>' + esc(t('help_title')) + '</h2><ul>' +
       [1, 2, 3, 4, 5].map(function (i) { return '<li>' + esc(t('help_' + i)) + '</li>'; }).join('') + '</ul>' +
       '<h3>' + esc(t('help_sources')) + '</h3><ul>' + sources.map(function (s) {
         return '<li><a href="' + s[1] + '" target="_blank" rel="noopener noreferrer">' + esc(s[0]) + '</a></li>';
@@ -1515,7 +1916,7 @@
   function ensureOps() {
     state.vlans = state.vlans || []; state.vlanRules = state.vlanRules || [];
     state.domains = state.domains || []; state.software = state.software || [];
-    state.shadowIt = state.shadowIt || []; state.slaDays = state.slaDays || {};
+    state.shadowIt = state.shadowIt || []; state.slaDays = state.slaDays || {}; state.networks = state.networks || []; state.networkSchedules = state.networkSchedules || []; state.vendorAdvisories = state.vendorAdvisories || []; state.vendorSubscriptions = state.vendorSubscriptions || {}; state.vendorMeta = state.vendorMeta || {};
     state.intelSources = state.intelSources || {};
     state.scheduleSettings = SP.clampScheduleSettings(
       state.scheduleSettings || SP.defaultScheduleSettings(state.orgType));
@@ -1616,7 +2017,7 @@
       (schedScan.missed ? '<p class="banner danger">🔴 ' + esc(t('sched_status_missed')) + '</p>' :
         schedScan.due ? '<p class="banner">🟡 ' + esc(t('sched_status_due')) + '</p>' :
         '<p>🟢 ' + esc(t('sched_status_' + schedScan.status)) + '</p>') +
-      '<div class="stats">' + opsStat(schedScan.nextRun ? new Date(schedScan.nextRun).toLocaleString() : '—', t('sched_next')) +
+      '<div class="stats">' + opsStat(schedScan.nextRun ? new Date(schedScan.nextRun).toLocaleString() : '—', t('sched_scan_next')) +
       opsStat(schedScan.lastSuccess ? new Date(schedScan.lastSuccess).toLocaleString() : '—', t('sched_last_success')) +
       opsStat(esc(t('sched_intensity_' + schedScan.intensity)), t('sched_intensity')) +
       opsStat(schedScan.retry.intervalMinutes + ' / ' + schedScan.retry.max, t('sched_retry')) + '</div>' +
@@ -1629,6 +2030,12 @@
       state.rooms.map(function (r) {
         return '<option value="' + esc(r.id) + '"' + (schedScan.scopeId === r.id ? ' selected' : '') +
           '>' + esc(r.name) + '</option>';
+      }).join('') + SP.networkReview(state).rows.map(function (r) {
+        return '<option value="' + esc(r.id) + '"' + (schedScan.scopeId === r.id ? ' selected' : '') +
+          '>' + esc(r.name) + '</option>';
+      }).join('') + SP.networkReview(state).ssidMapping.map(function (r) {
+        return '<option value="' + esc(r.ssid) + '"' + (schedScan.scopeId === r.ssid ? ' selected' : '') +
+          '>SSID ' + esc(r.ssid) + '</option>';
       }).join('') + vlan.rows.map(function (r) {
         return '<option value="' + esc(r.id) + '"' + (String(schedScan.scopeId) === String(r.id) ? ' selected' : '') +
           '>VLAN ' + esc(r.id) + ' ' + esc(r.name) + '</option>';
@@ -1950,6 +2357,7 @@
       '<button class="btn" id="intelPackExport" type="button">' + esc(t('intel_offline_export')) + '</button>' +
       '<button class="btn" id="intelPackImportBtn" type="button">' + esc(t('intel_pack_import')) + '</button>' +
       '<input type="file" id="intelPackFile" accept=".json,application/json" hidden></div>';
+    html += vendorCard() + networkScheduleCard() + ops18Cards();
     return html;
   }
   function mergeAssets(incoming) {
@@ -2268,6 +2676,533 @@
     });
   }
 
+  /* ---------- v1.7.0 public onboarding / sharing / labels / offline ---------- */
+  var colOs = 'windows', v17Msg = '', labelBase = '';
+  function baseUrl() {
+    return labelBase || (location.protocol.indexOf('http') === 0
+      ? location.origin + location.pathname : '');
+  }
+  function printHtml(html) {
+    var area = document.getElementById('printArea');
+    if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
+    area.innerHTML = html;
+    document.body.classList.add('printing'); window.print();
+    setTimeout(function () { document.body.classList.remove('printing'); }, 500);
+  }
+  function csvText(rows) {
+    return rows.map(function (r) {
+      return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(',');
+    }).join('\n');
+  }
+  function onboardingCard(suffix) { suffix = suffix || '';
+    var o = SP.onboardingReview(state);
+    return '<div class="card"><h2>' + esc(t('onb_title')) + '</h2><p>' + esc(t('onb_desc')) + '</p>' +
+      '<ol style="font-size:1.08rem;line-height:1.8">' + o.steps.map(function (s) {
+        return '<li><strong>' + esc(t('onb_step_' + s.id)) + '</strong> — ' + esc(t('onb_step_' + s.id + '_desc')) + '</li>';
+      }).join('') + '</ol>' +
+      '<button class="btn primary big" id="onbDemoBtn' + suffix + '" type="button">' + esc(t('onb_demo_btn')) + '</button>' +
+      '<ul>' + o.honestKeys.map(function (k) { return '<li>' + esc(t(k)) + '</li>'; }).join('') + '</ul></div>';
+  }
+  function collectorGuideCard() {
+    var g = SP.collectorGuide(colOs, baseUrl());
+    return '<div class="card"><h2>' + esc(t('col_title')) + '</h2><p>' + esc(t('col_desc')) + '</p>' +
+      '<div class="seg" role="group" aria-label="OS">' + SP.COLLECTOR_GUIDES.map(function (x) {
+        return '<button class="btn' + (colOs === x.os ? ' primary' : '') + '" data-col-os="' + x.os +
+          '" type="button">' + esc(t('col_os_' + x.os)) + '</button>';
+      }).join('') + '</div>' +
+      '<ol style="font-size:1.08rem;line-height:1.8">' + g.steps.map(function (k) {
+        return '<li>' + esc(t(k)) + '</li>'; }).join('') + '</ol>' +
+      '<p><strong>' + esc(t('col_command')) + '</strong></p><code>' + esc(g.command) + '</code>' +
+      '<p class="muted">' + esc(t('col_network_label')) + ' <code>net-lan-staff</code></p>' +
+      (g.downloadUrl ? '<p><a class="btn" href="' + esc(g.downloadUrl) + '" download>' +
+        esc(t('col_download')) + ' ' + esc(g.file) + '</a></p>' +
+        '<div class="dev-qr" aria-label="QR">' + g.qrSvg + '</div><p class="muted">' +
+        esc(t('col_qr_note')) + '</p>' : '<p class="banner">' + esc(t('col_qr_offline')) + '</p>') +
+      '<p class="muted">' + esc(t('col_readonly')) + '</p></div>';
+  }
+  function sharePackCard() {
+    var p = SP.sharePack(state);
+    return '<div class="card"><h2>' + esc(t('share_title')) + '</h2><p>' + esc(t('share_desc')) + '</p>' +
+      '<div class="stats"><div class="stat"><b>' + (p.score === null ? '—' : p.score) + '</b>' +
+      esc(t('score_label')) + '</div><div class="stat"><b>' + p.assetCount + '</b>' +
+      esc(t('assets_count')) + '</div><div class="stat"><b>' + p.totalFindings + '</b>' +
+      esc(t('findings_count')) + '</div><div class="stat"><b>' + p.networkCount + '</b>' +
+      esc(t('share_networks')) + '</div></div>' +
+      '<p>' + esc(t(p.leaks.length ? 'share_leak_warn' : 'share_no_leak')) + '</p>' +
+      '<button class="btn primary" id="sharePrintBtn" type="button">' + esc(t('share_print')) + '</button>' +
+      '<button class="btn" id="shareJsonBtn" type="button">' + esc(t('share_download')) + '</button>' +
+      '<p class="muted">' + esc(t('share_disclaimer')) + '</p></div>';
+  }
+  function sharePackHtml() {
+    var p = SP.sharePack(state);
+    return '<h1>' + esc(t('app_name')) + ' — ' + esc(t('share_title')) + '</h1>' +
+      (p.demo ? '<p class="banner">' + esc(t('demo_banner')) + '</p>' : '') +
+      '<p>' + esc(t('rep_generated')) + '：' + esc(p.generatedAt) + '</p>' +
+      '<h2>' + esc(t('score_label')) + '：' + (p.score === null ? '—' : p.score) +
+      '（' + esc(t('score_grade_' + p.grade)) + '）</h2>' +
+      '<p>' + esc(t('scan_counts').replace('{c}', p.counts.critical).replace('{h}', p.counts.high)
+        .replace('{m}', p.counts.medium).replace('{l}', p.counts.low)) + '</p>' +
+      '<h2>' + esc(t('score_categories')) + '</h2><ul>' + p.categories.map(function (c) {
+        return '<li>' + esc(t('score_cat_' + c.id)) + '：' + (c.score === null ? '—' : c.score) + '</li>';
+      }).join('') + '</ul><h2>' + esc(t('score_improvements')) + '</h2><ol>' +
+      p.improvements.map(function (x) {
+        return '<li>' + esc(t('score_action_' + x.action)) + ' · ' + esc(t('score_gain')) + ' ' +
+          x.estimatedGain + '</li>'; }).join('') + '</ol>' +
+      '<p>' + esc(t('share_disclaimer')) + ' ' + esc(t('score_method_note')) + ' ' +
+      esc(t('centre_honest')) + '</p>';
+  }
+  function workOrderCard() {
+    var w = SP.workOrders(state);
+    return '<div class="card"><h2>' + esc(t('wo_title')) + '</h2><p>' + esc(t('wo_desc')) + '</p>' +
+      '<p><strong>' + w.total + '</strong> ' + esc(t('wo_count')) + ' · ' + w.totalMins + ' ' +
+      esc(t('minutes')) + '</p>' +
+      '<label class="check"><input type="checkbox" id="woMask"> <span>' + esc(t('wo_mask')) + '</span></label>' +
+      '<button class="btn primary" id="woCsvBtn" type="button">' + esc(t('wo_csv')) + '</button>' +
+      '<button class="btn" id="woPrintBtn" type="button">' + esc(t('wo_print')) + '</button>' +
+      '<p class="muted">' + esc(t('wo_approval')) + ' ' + esc(t('wo_verify')) + '</p></div>';
+  }
+  function labelsCard() {
+    var labels = SP.assetLabels(state, baseUrl(), 12);
+    return '<div class="card"><h2>' + esc(t('label_title')) + '</h2><p>' + esc(t('label_desc')) + '</p>' +
+      '<div class="field"><label>' + esc(t('label_base')) + '</label>' +
+      '<input type="text" id="labelBaseInput" value="' + esc(baseUrl()) + '" placeholder="http://192.168.1.10:8765/"></div>' +
+      '<button class="btn primary" id="labelPrintBtn" type="button">' + esc(t('label_print')) + '</button>' +
+      '<div class="roomgrid">' + labels.map(function (l) {
+        return '<div class="card" style="margin:0"><strong>' + esc(l.name) + '</strong><br>' +
+          esc(t('col_score')) + ' ' + l.score + ' · ' + esc(l.room || '—') + '<br>' +
+          (l.qrSvg ? '<span class="dev-qr">' + l.qrSvg + '</span>' : esc(t('label_too_long'))) +
+          '<br><span class="muted">' + esc(l.payload) + '</span></div>';
+      }).join('') + '</div><p class="muted">' + esc(t('label_note')) + '</p></div>';
+  }
+  function offlinePackCard() {
+    var p = SP.offlineIntelPack(state);
+    return '<div class="card"><h2>' + esc(t('offline_title')) + '</h2><p>' + esc(t('offline_desc')) + '</p>' +
+      '<p>' + esc(t('offline_counts')) + '：' + p.vulns.length + ' · ' + p.vendorAdvisories.length + '</p>' +
+      '<button class="btn primary" id="offlineExportBtn" type="button">' + esc(t('offline_export')) + '</button>' +
+      '<button class="btn" id="offlineImportBtn" type="button">' + esc(t('offline_import')) + '</button>' +
+      '<input type="file" id="offlineFile" accept=".json,application/json" hidden>' +
+      (v17Msg ? '<p role="status">' + esc(v17Msg) + '</p>' : '') +
+      '<p class="muted">' + esc(t('offline_pack_note')) + '</p></div>';
+  }
+  function a11yCard() {
+    var r = SP.accessibilityReview(state), p = SP.perfReview(state);
+    return '<div class="card"><h2>' + esc(t('a11y_title')) + '</h2><p>' + esc(t('a11y_desc')) + '</p><ul>' +
+      r.checks.map(function (c) {
+        return '<li>' + (c.ok ? '✅' : '⚠️') + ' ' + esc(t('a11y_' + c.id)) + '</li>'; }).join('') +
+      '</ul><p class="muted">' + esc(t('a11y_note')) + '</p>' +
+      '<h3>' + esc(t('perf_title')) + '</h3><p>' + esc(t('perf_note')) + ' ' +
+      esc(t('perf_assets')) + '：' + p.assetCount + ' · ' + esc(t('ops_page')) + ' ' + p.pages + '</p></div>';
+  }
+  var hashAssetShown = false;
+  function bindV17() {
+    if (!hashAssetShown && location.hash.indexOf('#asset=') === 0) {
+      hashAssetShown = true;
+      var id = decodeURIComponent(location.hash.slice(7));
+      var a = assetById(id);
+      if (a) msg(t('label_scanned') + '：' + a.name + ' · ' + t('col_score') + ' ' +
+        Math.round(SP.assetScore(a, state.vulns)));
+    }
+    var demoBtn = $('onbDemoBtn') || $('onbDemoBtnMore');
+    if (demoBtn) demoBtn.addEventListener('click', function () {
+      loadDemoData(SP.demoData(state.orgType)); state.consent = true; state.wizardDone = true;
+      tab = 'scan'; render(); startScan();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-col-os]'), function (b) {
+      b.addEventListener('click', function () { colOs = b.getAttribute('data-col-os'); render(); });
+    });
+    var sp = $('sharePrintBtn');
+    if (sp) sp.addEventListener('click', function () { printHtml(sharePackHtml()); });
+    var sj = $('shareJsonBtn');
+    if (sj) sj.addEventListener('click', function () {
+      download('shieldposture-board-share-pack.json',
+        JSON.stringify(SP.sharePack(state), null, 2), 'application/json');
+    });
+    var wo = $('woCsvBtn');
+    if (wo) wo.addEventListener('click', function () {
+      download('shieldposture-work-orders.csv',
+        csvText(SP.workOrderCsvRows(state, { mask: !!($('woMask') && $('woMask').checked) })), 'text/csv');
+    });
+    var wp = $('woPrintBtn');
+    if (wp) wp.addEventListener('click', function () {
+      var w = SP.workOrders(state, { mask: !!($('woMask') && $('woMask').checked) });
+      printHtml('<h1>' + esc(t('wo_title')) + '</h1><p>' + esc(t('wo_approval')) + '</p>' +
+        w.orders.map(function (o) {
+          return '<div class="action ' + o.severity + '"><h3>' + o.id + ' [' +
+            esc(t('sev_' + o.severity)) + '] ' + esc(o.code) + ' — ' + esc(o.assetName) +
+            '</h3><p>' + esc(o.host) + ' · ' + esc(o.room) + ' · ' + esc(t('todo_due')) + ' ' +
+            esc(o.due || '—') + ' · ' + o.effortMins + ' ' + esc(t('minutes')) + '</p><p>' +
+            esc(o.steps) + '</p><p>' + esc(t('wo_verify')) + '</p></div>';
+        }).join(''));
+    });
+    var lb = $('labelBaseInput');
+    if (lb) lb.addEventListener('change', function () { labelBase = lb.value.trim(); render(); });
+    var lp2 = $('labelPrintBtn');
+    if (lp2) lp2.addEventListener('click', function () {
+      var labels = SP.assetLabels(state, baseUrl(), 60);
+      printHtml('<h1>' + esc(t('label_title')) + '</h1><p>' + esc(t('label_note')) + '</p>' +
+        labels.map(function (l) {
+          return '<div style="display:inline-block;width:44%;border:1.5px solid #000;' +
+            'border-radius:10px;padding:12px;margin:6px;vertical-align:top"><strong>' +
+            esc(l.name) + '</strong><br>' + esc(t('col_score')) + ' ' + l.score + ' · ' +
+            esc(l.room || '—') + '<br>' + (l.qrSvg || esc(l.payload)) + '<br>' +
+            esc(t('label_scan_hint')) + '</div>';
+        }).join(''));
+    });
+    var oe = $('offlineExportBtn');
+    if (oe) oe.addEventListener('click', function () {
+      download('shieldposture-offline-intel-pack.json',
+        JSON.stringify(SP.offlineIntelPack(state), null, 2), 'application/json');
+    });
+    var oi = $('offlineImportBtn');
+    if (oi) oi.addEventListener('click', function () { $('offlineFile').click(); });
+    var of = $('offlineFile');
+    if (of) of.addEventListener('change', function () {
+      var file = of.files[0]; if (!file) return;
+      file.text().then(function (text) {
+        var r = SP.importOfflineIntelPack(state, JSON.parse(text));
+        v17Msg = r.ok ? t('offline_imported') + '：' + r.vulnsAfter + ' · +' + r.advisoriesAdded
+          : t('err_import');
+        render();
+      }).catch(function () { v17Msg = t('err_import'); render(); });
+    });
+  }
+
+  /* ---------- v1.8.0 multi-site / AI defence+ / governance / calendar ---------- */
+  var v18Msg = '', aiqResult = null, phishxResult = null, updCheckResult = null,
+    quizShown = false, calDetail = 'generic', calReminder = 1;
+  function sitesCard() {
+    var r = SP.multiSiteReview(state, state.siteName || '');
+    return '<div class="card"><h2>' + esc(t('sites_title')) + '</h2><p>' + esc(t('sites_desc')) + '</p>' +
+      '<div class="stats"><div class="stat"><b>' + (r.aggregateScore === null ? '—' : r.aggregateScore) +
+      '</b>' + esc(t('sites_aggregate')) + '</div><div class="stat"><b>' + r.total + '</b>' +
+      esc(t('sites_title')) + '</div><div class="stat"><b>' + r.totalAssets + '</b>' +
+      esc(t('assets_count')) + '</div><div class="stat"><b>' + r.totalCritical + '</b>' +
+      esc(t('sev_critical')) + '</div></div>' +
+      '<div class="tablewrap"><table><thead><tr><th>' + esc(t('sites_own')) + '</th><th>' +
+      esc(t('score_label')) + '</th><th>' + esc(t('assets_count')) + '</th><th>' +
+      esc(t('share_networks')) + '</th><th>KEV</th></tr></thead><tbody>' +
+      r.rows.map(function (s) {
+        return '<tr><td><strong>' + esc(s.site) + '</strong>' + (s.demo ? ' <span class="tag demo">' +
+          esc(t('demo_tag')) + '</span>' : '') + '</td><td>' + (s.score === null ? '—' : s.score) +
+          '</td><td>' + s.assetCount + '</td><td>' + s.networkCount + '</td><td>' + s.kevCount + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      (r.weakest ? '<p>' + esc(t('sites_weakest')) + '：<strong>' + esc(r.weakest.site) +
+        '</strong> ' + r.weakest.score + '</p>' : '') +
+      '<div class="field"><label>' + esc(t('sites_own')) + '</label>' +
+      '<input type="text" id="siteNameInput" value="' + esc(state.siteName || '') + '"></div>' +
+      '<button class="btn primary" id="siteExportBtn" type="button">' + esc(t('sites_export')) + '</button>' +
+      '<button class="btn" id="siteImportBtn" type="button">' + esc(t('sites_import')) + '</button>' +
+      '<input type="file" id="siteFile" accept=".json,application/json" hidden multiple>' +
+      (v18Msg ? '<p role="status">' + esc(v18Msg) + '</p>' : '') +
+      '<p class="muted">' + esc(t('sites_note')) + '</p></div>';
+  }
+  function budgetCard() {
+    var b = SP.budgetPlan(state);
+    return '<div class="card"><h2>' + esc(t('budget_title')) + '</h2><p>' + esc(t('budget_desc')) + '</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>' + esc(t('col_name')) + '</th><th>HK$</th><th>' +
+      esc(t('col_source')) + '</th></tr></thead><tbody>' + b.items.map(function (i) {
+        return '<tr><td>' + esc(i.assetName || i.kind) + (i.count ? ' ×' + i.count : '') +
+          '</td><td>' + i.estimateHKD.toLocaleString() + '</td><td>' + esc(t(i.basisKey)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<p><strong>' + esc(t('budget_total')) + '：' + b.totalHKD.toLocaleString() + '</strong></p>' +
+      '<p class="banner">' + esc(t('budget_disclaimer')) + '</p></div>';
+  }
+  function exerciseCard() {
+    var r = SP.exerciseReview(state);
+    return '<div class="card"><h2>' + esc(t('ex_title')) + '</h2><p>' + esc(t('ex_desc')) + '</p>' +
+      r.scenarios.map(function (s) {
+        return '<details><summary>' + esc(t('ex_' + s.id)) + ' · ' + esc(t('ex_last')) + '：' +
+          esc(s.lastDone || '—') + '</summary><ol style="line-height:1.8">' +
+          s.steps.map(function (k) { return '<li>' + esc(t(k)) + '</li>'; }).join('') +
+          '</ol><button class="btn" data-exercise="' + s.id + '" type="button">' +
+          esc(t('ex_record')) + '</button></details>';
+      }).join('') + '<p class="muted">' + esc(t('ex_note')) + '</p></div>';
+  }
+  function contractCard() {
+    var r = SP.contractRegister(state);
+    return '<div class="card"><h2>' + esc(t('contract_title')) + '</h2><p>' + esc(t('contract_desc')) + '</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>' + esc(t('col_name')) + '</th><th>' +
+      esc(t('contract_until')) + '</th><th>' + esc(t('todo_owner')) + '</th><th>' +
+      esc(t('scan_status_ok')) + '</th></tr></thead><tbody>' +
+      r.rows.slice(0, 30).map(function (x) {
+        return '<tr><td>' + esc(x.name) + (x.supplier ? '<br><span class="muted">' + esc(x.supplier) +
+          '</span>' : '') + '</td><td>' + esc(x.until || '—') + '</td><td>' + esc(x.owner || '—') +
+          '</td><td>' + esc(t('contract_status_' + x.status)) + '</td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+  }
+  function posterFeedbackCard() {
+    return '<div class="card"><h2>' + esc(t('poster_title')) + '</h2><p>' + esc(t('poster_desc')) + '</p>' +
+      '<button class="btn primary" id="posterPrintBtn" type="button">' + esc(t('poster_print')) + '</button>' +
+      '<h3>' + esc(t('feedback_title')) + '</h3><p>' + esc(t('feedback_desc')) + '</p>' +
+      '<button class="btn" id="feedbackCopyBtn" type="button">' + esc(t('feedback_copy')) + '</button>' +
+      '<p class="muted">' + esc(t('feedback_note')) + '</p></div>';
+  }
+  function updateCheckCard() {
+    var r = updCheckResult;
+    var body = '';
+    if (r) {
+      body = '<p><strong>' + esc(t(r.status === 'available' ? 'updcheck_available' :
+        r.status === 'current' ? 'updcheck_current' : 'updcheck_offline')) + '</strong>' +
+        (r.remote ? ' v' + esc(r.remote) : '') + '</p>' +
+        (r.status === 'available' ? '<ol>' + r.flowKeys.map(function (k) {
+          return '<li>' + esc(t(k)) + '</li>'; }).join('') + '</ol>' +
+          '<button class="btn" id="updLaterBtn" type="button">' + esc(t('updcheck_later')) + '</button>' +
+          '<button class="btn" id="updSkipBtn" type="button">' + esc(t('updcheck_skip')) + '</button>' : '');
+    }
+    return '<div class="card"><h2>' + esc(t('updcheck_title')) + '</h2><p>' + esc(t('updcheck_desc')) +
+      '</p><button class="btn primary" id="updCheckBtn" type="button">' + esc(t('updcheck_check')) +
+      '</button>' + body + '</div>';
+  }
+  function ops18Cards() {
+    return sitesCard() + budgetCard() + exerciseCard() + contractCard() +
+      posterFeedbackCard() + updateCheckCard();
+  }
+  function ai18Cards() {
+    var chain = SP.weaknessChain(state), vs = SP.vendorSummary(state),
+      an = SP.anomalyReview(state), mg = SP.managementSummary(state),
+      quiz = SP.trainingQuiz(state), sched = SP.patchSchedule(state, { perDay: 3 });
+    var html = '<div class="card"><h2>' + esc(t('aiq_title')) + '</h2><p>' + esc(t('aiq_desc')) + '</p>' +
+      '<div class="field"><label>' + esc(t('aiq_title')) + '</label>' +
+      '<input type="text" id="aiqInput" placeholder="' + esc(t('aiq_placeholder')) + '"></div>' +
+      '<button class="btn primary big" id="aiqBtn" type="button">' + esc(t('aiq_ask')) + '</button>';
+    if (aiqResult) {
+      html += '<p><strong>' + esc(t(aiqResult.answerKey)) + '</strong></p><ul>' +
+        aiqResult.mostDangerous.map(function (d) {
+          return '<li>' + esc(d.assetName) + ' · ' + d.score + ' · ' + esc(d.topCodes.join(', ')) + '</li>';
+        }).join('') + '</ul><h3>' + esc(t('aiq_evidence')) + '</h3><pre>' +
+        esc(JSON.stringify(aiqResult.evidence, null, 2)) + '</pre>';
+    }
+    html += '</div>';
+    html += '<div class="card"><h2>' + esc(t('chain_title')) + '</h2><p>' + esc(t('chain_desc')) + '</p>' +
+      chain.chains.map(function (c) {
+        return '<div class="action high"><h3>' + esc(t('chain_' + c.id)) + '</h3><ul>' +
+          c.defenceKeys.map(function (k) { return '<li>' + esc(t(k)) + '</li>'; }).join('') + '</ul></div>';
+      }).join('') + '<p class="muted">' + esc(t('chain_note')) + '</p></div>';
+    html += '<div class="card"><h2>' + esc(t('vendor_sum_title')) + '</h2><p>' + esc(t('vendor_sum_desc')) + '</p>' +
+      (vs.relevant.length ? '<ul>' + vs.relevant.map(function (x) {
+        return '<li><strong>' + esc(x.title) + '</strong> [' + esc(t('sev_' + x.severity)) + '] ' +
+          esc(t(x.summaryKey)) + '<br>' + esc(t(x.impactKey)) + ' · ' + x.affected + '/' + x.confirm +
+          (x.fixedVersion ? ' · ' + esc(t('vendor_fixed_version')) + ' ' + esc(x.fixedVersion) : '') +
+          (x.url ? '<br><a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' +
+            esc(t('vendor_official_link')) + '</a>' : '') + '</li>';
+      }).join('') + '</ul>' : '<p>' + esc(t('vendor_none')) + '</p>') +
+      '<p class="muted">' + esc(t('vendor_sum_note')) + '</p></div>';
+    html += '<div class="card"><h2>' + esc(t('phishx_title')) + '</h2><p>' + esc(t('phishx_desc')) + '</p>' +
+      '<textarea id="phishxText" rows="4" style="width:100%" placeholder="' +
+      esc(t('phishx_placeholder')) + '"></textarea>' +
+      '<button class="btn primary" id="phishxBtn" type="button">' + esc(t('phishx_btn')) + '</button>';
+    if (phishxResult) {
+      html += '<p><strong>' + esc(t('sev_' + phishxResult.level)) + '</strong></p><ul>' +
+        phishxResult.explanations.map(function (e) {
+          return '<li>' + esc(t(e.explainKey)) + '</li>'; }).join('') + '</ul><ol>' +
+        phishxResult.adviceKeys.map(function (k) { return '<li>' + esc(t(k)) + '</li>'; }).join('') + '</ol>';
+    }
+    html += '</div>';
+    html += '<div class="card"><h2>' + esc(t('patchsched_title')) + '</h2><p>' + esc(t('patchsched_desc')) + '</p>' +
+      '<ul>' + sched.plan.slice(0, 14).map(function (d) {
+        return '<li>' + esc(d.date) + ' · ' + d.count + ' · ' + esc(d.orders.join(', ')) +
+          ' · ' + d.totalMins + ' ' + esc(t('minutes')) + '</li>';
+      }).join('') + '</ul><p class="muted">' + esc(t('patchsched_note')) + '</p></div>';
+    html += '<div class="card"><h2>' + esc(t('anomaly_title')) + '</h2><p>' + esc(t('anomaly_desc')) + '</p>' +
+      (an.anomalies.length ? '<ul>' + an.anomalies.map(function (a) {
+        return '<li><strong>' + esc(t('anomaly_' + a.id)) + '</strong>' +
+          (a.count ? ' ×' + a.count : '') + (a.detail ? ' ' + esc(a.detail) : '') +
+          (a.names ? '：' + esc(a.names.join(', ')) : '') + '</li>';
+      }).join('') + '</ul>' : '<p>' + esc(t('anomaly_none')) + '</p>') +
+      '<p class="muted">' + esc(t('anomaly_note')) + '</p></div>';
+    html += '<div class="card"><h2>' + esc(t('mgmt_title')) + '</h2><p>' + esc(t('mgmt_desc')) + '</p>' +
+      '<div class="stats"><div class="stat"><b>' + (mg.score === null ? '—' : mg.score) + '</b>' +
+      esc(t('mgmt_line_score')) + '</div><div class="stat"><b>' + mg.counts.critical + '/' +
+      mg.counts.high + '</b>' + esc(t('mgmt_line_risk')) + '</div><div class="stat"><b>' +
+      (mg.coveragePct === null ? '—' : mg.coveragePct + '%') + '</b>' + esc(t('ops_coverage')) +
+      '</div></div><ul>' + mg.lineKeys.map(function (k) {
+        return '<li>' + esc(t(k)) + '</li>'; }).join('') + '</ul>' +
+      '<button class="btn primary" id="mgmtPrintBtn" type="button">' + esc(t('mgmt_print')) + '</button></div>';
+    html += '<div class="card"><h2>' + esc(t('quiz_title')) + '</h2><p>' + esc(t('quiz_desc')) + '</p>' +
+      quiz.questions.map(function (q, i) {
+        return '<div class="action"><h3>' + (i + 1) + '. ' + esc(t(q.q)) + '</h3><ol>' +
+          q.options.map(function (o, j) {
+            return '<li>' + esc(t(o)) + (quizShown && j === q.answer ? ' ✅' : '') + '</li>';
+          }).join('') + '</ol></div>';
+      }).join('') +
+      '<button class="btn" id="quizShowBtn" type="button">' + esc(t('quiz_check')) + '</button>' +
+      '<p class="muted">' + esc(t('quiz_note')) + '</p></div>';
+    return html;
+  }
+  function governanceCards() {
+    var pol = SP.policyLibrary(state), gov = SP.responsibilityMatrix(state),
+      mat = SP.maturityReview(state), cmd = SP.incidentCommand(state);
+    var cal = SP.calendarExport(state, { detail: calDetail, reminderDays: calReminder,
+      titles: calTitles() });
+    var html = '<div class="card"><h2>' + esc(t('gov18_title')) + '</h2></div>';
+    html += '<div class="card"><h2>' + esc(t('policy_title')) + '</h2><p>' + esc(t('policy_desc')) + '</p>' +
+      pol.policies.map(function (p) {
+        return '<details><summary>' + esc(t(p.titleKey)) + '</summary><p>' +
+          esc(t(p.orgNoteKey)) + '</p><ul>' + p.sections.map(function (s) {
+            return '<li>' + esc(t(s)) + '</li>'; }).join('') + '</ul>' +
+          '<label class="check"><input type="checkbox" data-policy="' + p.id + '"' +
+          ((state.policiesAdopted || []).indexOf(p.id) >= 0 ? ' checked' : '') + '> <span>' +
+          esc(t('task_done')) + '</span></label></details>';
+      }).join('') + '<p class="muted">' + esc(t('policy_note')) + '</p></div>';
+    html += '<div class="card"><h2>' + esc(t('gov_title')) + '</h2><p>' + esc(t('gov_desc')) + '</p>' +
+      gov.roles.map(function (r) {
+        return '<div class="grid2"><div class="field"><label>' + esc(t(r.titleKey)) + ' · ' +
+          esc(t('gov_person')) + '</label><input type="text" data-gov="' + r.id +
+          '" data-gov-field="person" value="' + esc(r.person) + '"></div>' +
+          '<div class="field"><label>' + esc(t('gov_deputy')) + '</label>' +
+          '<input type="text" data-gov="' + r.id + '" data-gov-field="deputy" value="' +
+          esc(r.deputy) + '"></div></div>' +
+          (r.missing ? '<p>⚠️ ' + esc(t('gov_missing')) + '</p>' :
+            (r.noDeputy ? '<p>⚠️ ' + esc(t('gov_no_deputy')) + '</p>' : ''));
+      }).join('') + '<p class="muted">' + esc(t('gov_note')) + '</p></div>';
+    html += '<div class="card"><h2>' + esc(t('maturity_title')) + '</h2><p>' + esc(t('maturity_desc')) + '</p>' +
+      '<p><strong>' + esc(t(mat.levelKey)) + '</strong> · ' + mat.passed + '/' + mat.total +
+      ' · ' + esc(t('score_label')) + ' ' + (mat.score === null ? '—' : mat.score) + '</p><ul>' +
+      mat.checks.map(function (c) {
+        return '<li>' + (c.ok ? '✅' : '⬜') + ' ' + esc(t('maturity_fix_' + c.id)) + '</li>';
+      }).join('') + '</ul><p class="muted">' + esc(t('maturity_note')) + '</p></div>';
+    html += '<div class="card"><h2>' + esc(t('cmd_title')) + '</h2><p>' + esc(t('cmd_desc')) + '</p><ul>' +
+      cmd.roles.map(function (r) {
+        return '<li><strong>' + esc(t(r.titleKey)) + '</strong>：' + esc(t(r.taskKey)) + '</li>';
+      }).join('') + '</ul><ol>' + cmd.steps.map(function (s) {
+        return '<li>' + esc(t(s)) + '</li>'; }).join('') + '</ol>' +
+      '<p class="muted">' + esc(t('cmd_note')) + '</p>' +
+      '<h3>' + esc(t('meet_title')) + '</h3><p>' + esc(t('meet_desc')) + '</p><ol>' +
+      SP.MEETING_AGENDA.map(function (k) { return '<li>' + esc(t(k)) + '</li>'; }).join('') +
+      '</ol></div>';
+    html += '<div class="card"><h2>' + esc(t('cal_title')) + '</h2><p>' + esc(t('cal_desc')) + '</p>' +
+      '<div class="field"><label>' + esc(t('cal_title')) + '</label><select id="calDetailSel">' +
+      '<option value="generic"' + (calDetail === 'generic' ? ' selected' : '') + '>' +
+      esc(t('cal_detail_generic')) + '</option><option value="detailed"' +
+      (calDetail === 'detailed' ? ' selected' : '') + '>' + esc(t('cal_detail_detailed')) +
+      '</option></select></div>' +
+      '<div class="field"><label>' + esc(t('cal_reminder')) + '</label>' +
+      '<input type="number" id="calReminderInput" min="0" max="14" value="' + calReminder + '"></div>' +
+      '<h3>' + esc(t('cal_preview')) + ' (' + cal.count + ')</h3><ul>' +
+      cal.preview.map(function (e) {
+        return '<li>' + esc(e.date) + ' · ' + esc(t(e.titleKey)) +
+          (calDetail === 'detailed' && e.detail ? ' · ' + esc(e.detail) : '') + '</li>';
+      }).join('') + '</ul>' +
+      '<button class="btn primary big" id="calDownloadBtn" type="button">' +
+      esc(t('cal_download')) + '</button><ol>' +
+      cal.importGuideKeys.map(function (k) { return '<li>' + esc(t(k)) + '</li>'; }).join('') +
+      '</ol><p class="banner">' + esc(t('cal_sub_warn')) + '</p>' +
+      '<p class="muted">' + esc(t('cal_note')) + '</p></div>';
+    return html;
+  }
+  function calTitles() {
+    var out = {};
+    ['cal_scan', 'cal_backup', 'cal_meeting', 'cal_training', 'cal_exercise', 'cal_contract']
+      .forEach(function (k) { out[k] = t(k); });
+    return out;
+  }
+  function bindV18() {
+    var se = $('siteExportBtn');
+    if (se) se.addEventListener('click', function () {
+      state.siteName = ($('siteNameInput') && $('siteNameInput').value.trim()) || state.siteName || '';
+      download('shieldposture-site-summary.json',
+        JSON.stringify(SP.siteSummaryFile(state, state.siteName), null, 2), 'application/json');
+      save();
+    });
+    var si = $('siteImportBtn');
+    if (si) si.addEventListener('click', function () { $('siteFile').click(); });
+    var sf = $('siteFile');
+    if (sf) sf.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(sf.files || []);
+      Promise.all(files.map(function (f) { return f.text(); })).then(function (texts) {
+        var parsed = texts.map(function (x) { try { return JSON.parse(x); } catch (e) { return null; } });
+        var r = SP.importSiteSummaries(state, parsed);
+        v18Msg = t('sites_imported') + '：+' + r.added + ' · ' + r.updated + ' · ' + r.rejected;
+        render();
+      }).catch(function () { v18Msg = t('err_import'); render(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-exercise]'), function (b) {
+      b.addEventListener('click', function () {
+        SP.recordExercise(state, b.getAttribute('data-exercise')); render();
+      });
+    });
+    var pp = $('posterPrintBtn');
+    if (pp) pp.addEventListener('click', function () {
+      var langs = ['zh-Hant', 'zh-Hans', 'en'];
+      printHtml('<h1>' + esc(t('poster_title')) + '</h1>' + langs.map(function (l) {
+        var L = I18N.STR[l];
+        return '<h2>' + esc(L.poster_title) + '</h2><ol style="font-size:16pt;line-height:1.9">' +
+          SP.POSTER_LINES.map(function (k) { return '<li>' + esc(L[k]) + '</li>'; }).join('') + '</ol>';
+      }).join(''));
+    });
+    var fb = $('feedbackCopyBtn');
+    if (fb) fb.addEventListener('click', function () {
+      var f = SP.feedbackTemplate(state);
+      var text = t(f.subjectKey) + '\n' + f.bodyKeys.map(function (k) { return t(k); }).join('\n');
+      if (navigator.clipboard) navigator.clipboard.writeText(text);
+      msg(t('feedback_copy'));
+    });
+    var uc = $('updCheckBtn');
+    if (uc) uc.addEventListener('click', function () {
+      fetch('version.json', { cache: 'no-store' }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).then(function (remote) {
+        updCheckResult = SP.versionUpdateReview(state, remote); render();
+      }).catch(function () {
+        updCheckResult = SP.versionUpdateReview(state, null); render();
+      });
+    });
+    var ul = $('updLaterBtn');
+    if (ul) ul.addEventListener('click', function () {
+      state.updatePref = state.updatePref || {};
+      state.updatePref.snoozeUntil = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+      updCheckResult = null; render();
+    });
+    var us = $('updSkipBtn');
+    if (us) us.addEventListener('click', function () {
+      state.updatePref = state.updatePref || {};
+      if (updCheckResult) state.updatePref.skipVersion = updCheckResult.remote;
+      updCheckResult = null; render();
+    });
+    var aq = $('aiqBtn');
+    if (aq) aq.addEventListener('click', function () {
+      aiqResult = SP.aiAnswer(state, $('aiqInput') ? $('aiqInput').value : ''); render();
+    });
+    var px = $('phishxBtn');
+    if (px) px.addEventListener('click', function () {
+      phishxResult = SP.phishingExplain($('phishxText') ? $('phishxText').value : ''); render();
+    });
+    var mp = $('mgmtPrintBtn');
+    if (mp) mp.addEventListener('click', function () { printHtml(sharePackHtml()); });
+    var qs = $('quizShowBtn');
+    if (qs) qs.addEventListener('click', function () { quizShown = !quizShown; render(); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-policy]'), function (c) {
+      c.addEventListener('change', function () {
+        state.policiesAdopted = state.policiesAdopted || [];
+        var id = c.getAttribute('data-policy');
+        if (c.checked && state.policiesAdopted.indexOf(id) < 0) state.policiesAdopted.push(id);
+        if (!c.checked) state.policiesAdopted = state.policiesAdopted.filter(function (x) { return x !== id; });
+        save();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-gov]'), function (el) {
+      el.addEventListener('change', function () {
+        state.responsibility = state.responsibility || {};
+        var id = el.getAttribute('data-gov');
+        state.responsibility[id] = state.responsibility[id] || {};
+        state.responsibility[id][el.getAttribute('data-gov-field')] = el.value;
+        save();
+      });
+    });
+    var cd = $('calDetailSel');
+    if (cd) cd.addEventListener('change', function () { calDetail = cd.value; render(); });
+    var cr = $('calReminderInput');
+    if (cr) cr.addEventListener('change', function () {
+      calReminder = Math.max(0, Math.min(14, Number(cr.value) || 0)); render();
+    });
+    var cdl = $('calDownloadBtn');
+    if (cdl) cdl.addEventListener('click', function () {
+      var cal = SP.calendarExport(state, { detail: calDetail, reminderDays: calReminder,
+        titles: calTitles() });
+      download('shieldposture-defence-calendar.ics', cal.ics, 'text/calendar');
+    });
+  }
+
 var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan, assets: viewAssets, vulns: viewVulns, patch: viewPatch, network: viewNetwork,
     cloud: viewCloud, ai: viewAI, report: viewReport, learn: viewLearn, guard: viewGuard, settings: viewSettings, help: viewHelp };
 
@@ -2288,7 +3223,7 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
   }
 
   function bindView() {
-    bindDevices(); bindOps();
+    bindDevices(); bindOps(); bindMultiVendor(); bindV17(); bindV18();
     /* v1.2.1/v1.3.0 bindings */
     Array.prototype.forEach.call(document.querySelectorAll('[data-centre]'), function (b) {
       b.addEventListener('click', function () { centreView = b.getAttribute('data-centre'); render(); });
@@ -2435,6 +3370,21 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
     Array.prototype.forEach.call(document.querySelectorAll('[data-rep-dl]'), function (b) {
       b.addEventListener('click', function () { downloadReport(b.getAttribute('data-rep-dl')); });
     });
+    var auditBtn = $('auditExportBtn');
+    if (auditBtn) auditBtn.addEventListener('click', function () {
+      download('shieldposture-audit-evidence.json', JSON.stringify(SP.auditPack(state, { mask: state.reportMask }), null, 2), 'application/json');
+    });
+    var replibSave = $('replibSaveBtn');
+    if (replibSave) replibSave.addEventListener('click', function () {
+      var days = Number(($('replibRetention') || {}).value) || 365;
+      state.reportRetentionDays = days;
+      SP.saveReportRecord(state, state.reportKind || 'simple', { mask: state.reportMask, retentionDays: days });
+      save(); render();
+    });
+    var replibSearch = $('replibSearch');
+    if (replibSearch) replibSearch.addEventListener('change', function () { replibQuery = replibSearch.value; render(); });
+    var hr = $('healthRoomSel'); if (hr) hr.addEventListener('change', function () { healthRoom = hr.value; render(); });
+    var hv = $('healthVlanSel'); if (hv) hv.addEventListener('change', function () { healthVlan = hv.value; render(); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-mark]'), function (b) {
       b.addEventListener('click', function () {
         var reason = window.prompt(t('vc_mark_reason'));
@@ -2730,7 +3680,7 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
     });
     var demoBtn = $('demoBtn');
     if (demoBtn) demoBtn.addEventListener('click', function () {
-      var d = SP.demoData(state.orgType); state.assets = d.assets; state.vulns = d.vulns; state.rooms = d.rooms || []; state.diagrams = {}; state.demo = true;
+      loadDemoData(SP.demoData(state.orgType));
       recordHistory(); render();
     });
     var importBtn = $('importBtn');
@@ -2945,6 +3895,16 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
           var i = state.vulns.findIndex(function (x) { return x.id === v.id; });
           if (i >= 0) state.vulns[i] = v; else state.vulns.push(v);
         });
+        if (r.networks && r.networks.length) SP.applyNetworkImport(state, { networks: r.networks });
+        if (r.wifi && r.wifi.aps && r.wifi.aps.length) {
+          state.wifi = state.wifi || { aps: [] };
+          r.wifi.aps.forEach(function (ap) {
+            var i = state.wifi.aps.findIndex(function (x) { return x.id === ap.id || (x.bssid && x.bssid === ap.bssid); });
+            if (i >= 0) state.wifi.aps[i] = ap; else state.wifi.aps.push(ap);
+          });
+        }
+        if (r.vendorAdvisories && r.vendorAdvisories.length)
+          state.vendorAdvisories = SP.mergeVendorAdvisories(state.vendorAdvisories, r.vendorAdvisories);
         ['vlans', 'vlanRules', 'domains', 'software', 'shadowIt'].forEach(function (k) {
           if (r[k] && r[k].length) state[k] = (state[k] || []).concat(r[k]);
         });
@@ -3081,7 +4041,7 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
     ok(SP.wifiFindings(state).length > 0, 'wifi findings demo');
     ok(SP.aiAdvisor(state).top5.length === 5, 'ai advisor top5');
     ok(document.body.textContent.indexOf(t('intel_title')) >= 0, 'intel centre visible');
-    ok(SP.TUTORIAL_TASKS.length === 9, 'tutorial tasks 9');
+    ok(SP.TUTORIAL_TASKS.length === 10, 'tutorial tasks 10');
     ok(SP.tutorialPath('volunteer').length === 2, 'tutorial role path');
     ok(SP.roleTabs('staff','general').indexOf('devices')>=0, 'devices tab all roles');
     var pr=SP.pairingIssue('2026-12-19T10:00:00',10,'ABCD2345');
@@ -3104,7 +4064,7 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
     ok(SP.vulnDbHealth(state).length === 10, 'intel db health 10 sources');
     ok(SP.vulnDbHealth(state).filter(function(x){return !x.verified;}).length === 1, 'intel unverified labelled');
     ok(SP.clampScheduleSettings({rate:{downloadKBps:99999,concurrency:99,sourceIntervalSec:{nvd:1}}}).rate.sourceIntervalSec.nvd === 6, 'schedule official rate cap');
-    ok(SP.schedulePreview(state.scheduleSettings).length === 5, 'schedule preview 5 tasks');
+    ok(SP.schedulePreview(state.scheduleSettings).length === 6, 'schedule preview 6 tasks');
     ok(SP.vlanReview(state).rows.length >= 5 && SP.vlanReview(state).uncovered.length >= 1, 'vlan groups uncovered');
     ok(SP.vlanReview(state).browserCanCrossVlan === false, 'vlan honest boundary');
     ok(SP.filterDiagram(SP.buildDiagram(state,'network'),state,{mode:'vlan',vlanId:'10'}).nodes.some(function(n){return n.assetId==='demo-host';}), 'vlan diagram filter');
@@ -3119,6 +4079,27 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
     ok(SP.popupDecision(state).advertising === false, 'popup never advertising');
     ok(SP.popupCandidates(state).length >= 1, 'popup candidates merged');
     ok(I18N.LANGS.every(function(l){return !!I18N.STR[l].score_title && !!I18N.STR[l].sched_scan_title && !!I18N.STR[l].popup_title;}), 'trilingual score sched popup');
+    ok(SP.networkReview(state).wan.length === 2, 'multi wan entrances');
+    ok(SP.networkReview(state).weakest && SP.networkReview(state).uncovered.length >= 1, 'multi weakest uncovered');
+    ok(SP.wifiSsidReview(state).some(function(g){return g.mesh && g.apCount === 2;}), 'ssid mesh grouped');
+    ok(SP.filterDiagram(SP.buildDiagram(state,'network'),state,{mode:'network',networkId:'net-lan-server'}).nodes.some(function(n){return n.assetId==='demo-host';}), 'network diagram filter');
+    ok(SP.vendorRecommendations(state).some(function(r){return r.vendor.id==='hkcert';}), 'vendor recommendations hkcert');
+    ok(SP.vendorAdvisoryReview(state).relevantCount >= 1, 'vendor advisory relevant');
+    ok(SP.VENDOR_REGISTRY.some(function(v){return !v.connected;}), 'vendor unverified labelled');
+    ok(document.body.textContent.indexOf(t('multi_title')) >= 0, 'multi network visible');
+ok(SP.onboardingReview(state).registrationRequired === false, 'onboarding no registration');
+    ok(SP.sharePack(state).leaks.length === 0, 'share pack no leaks');
+    ok(SP.workOrders(state).total > 0, 'work orders generated');
+    ok(SP.assetLabels(state, 'http://192.168.1.10:8765/', 3).every(function(l){return l.qrSvg;}), 'asset qr labels');
+    ok(SP.offlineIntelPack(state).containsAssets === false, 'offline pack no assets');
+    ok(SP.accessibilityReview(state).passed >= 10, 'a11y review');
+    ok(document.body.textContent.indexOf(t('onb_title')) >= 0, 'onboarding visible');
+ok(SP.multiSiteReview(state).total >= 1, 'multi site review');
+    ok(SP.budgetPlan(state).estimateOnly === true, 'budget estimates');
+    ok(SP.aiAnswer(state, '邊部機最危險').mostDangerous.length === 3, 'ai answer evidence');
+    ok(SP.weaknessChain(state).teachesAttack === false, 'weakness chain defence');
+    ok(SP.calendarExport(state, {}).ics.indexOf('BEGIN:VCALENDAR') === 0, 'ics calendar export');
+    ok(SP.maturityReview(state).certification === false, 'maturity no certification');
     ok(document.documentElement.scrollWidth <= window.innerWidth + 1, 'no horizontal overflow');
     var pre = document.createElement('pre'); pre.id = 'autotest-results';
     pre.textContent = results.join('\n'); document.body.appendChild(pre);

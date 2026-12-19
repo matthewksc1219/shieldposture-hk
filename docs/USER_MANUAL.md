@@ -53,3 +53,12 @@ General mode: authorisation check → tap "Scan all vulnerabilities at once" →
 - 智能 pop-up 只彈重要事項，可喺營運跟進頁設定類別、安靜時段、稍後間隔、每日上限同低刺激鈴鐺模式；右上角鈴鐺可重睇。永不彈廣告。
 - 简体要点：综合评分九分项、权重公开、信心标注；定时检测中央版无人值守、单机版不后台检测；智能提醒合并去重、安静时段、铃铛中心、永不弹广告。
 - English: transparent 0–100 composite with nine categories, public weights, itemised deductions, confidence, trend and gain preview; scheduled detection via central jobs/collectors or standalone reminder; smart pop-ups merged/de-duplicated with quiet hours, snooze, daily cap, bell centre, never advertising.
+
+## 多網絡＋廠商公告中心（v1.6.0）
+網絡圖頁登記多個有線網段/多條 WAN/多個 SSID，逐網絡評分彙總、SSID↔VLAN 對照、訪客網警告、逐網絡定時檢測、未覆蓋誠實列出。營運跟進頁廠商公告中心：按資產建議訂閱、官方渠道逐個核實、只下載公告本機比對、資產唔上傳。詳見 docs/MULTI_NETWORK_VENDOR.md（三語要點）。
+
+## 公開版新手與分享（v1.7.0）
+首頁新手引導一鍵示範唔使登記；說明頁收集器圖文+QR；報告頁分享包遮蔽版/修補工單/離線情報包；資產頁 QR 標籤；設定頁無障礙再審核+效能。詳見 docs/PUBLIC_ONBOARDING_SHARING.md（三語要點）。
+
+## 多分點＋AI 加強＋防守管理＋日曆（v1.8.0）
+營運跟進頁：多分點總覽/預算/演練/合約/海報/回饋/版本提示。AI 頁：問答助手/弱點連鎖/廠商摘要/釣魚解釋/修補排期/異常/管理層摘要/培訓測驗。防護頁：政策庫/責任矩陣/成熟度/事件指揮/防守會議/防守日曆 ICS。詳見 docs/MULTI_SITE_GOVERNANCE_CALENDAR.md（三語要點）。
