@@ -722,6 +722,74 @@ ok(I18N.LANGS.every(l=>Object.keys(I18N.STR[l]).length===Object.keys(I18N.STR['z
      !JSON.stringify(rep).includes('192.168.1.1'), 'report quick presence logs masked');
 }
 
+
+/* v2.1.0 faster + fuller vuln DB updates */
+{
+  const st = SP.demoData();
+  st.intelSources = { kev: { etag: '"abc"', fetchedAt: '2026-12-19T00:00:00Z', count: 3 },
+                      nvd: { fetchedAt: '2026-12-18T00:00:00Z', count: 10 } };
+  const plan = SP.intelUpdatePlan(st, '2026-12-20T00:00:00Z');
+  ok(plan.length === 11 && plan.every(x => x.assetsUploaded === false), 'intel plan 11 sources no upload');
+  const kevPlan = plan.find(x => x.id === 'kev');
+  ok(kevPlan.conditional && kevPlan.headers['If-None-Match'] === '"abc"', 'intel conditional etag header');
+  const nvdPlan = plan.find(x => x.id === 'nvd');
+  ok(nvdPlan.url.includes('lastModStartDate=2026-12-17') && nvdPlan.url.includes('resultsPerPage=200'),
+     'nvd incremental date window with overlap');
+  ok(plan.find(x => x.id === 'debian').verified === false, 'debian unverified in plan');
+  ok(plan.find(x => x.id === 'osv').route === 'parser+offline', 'osv no per-package query upload');
+  ok(SP.retryBackoffSeconds(3, { baseMin: 1, sourceId: 'kev' }) >
+     SP.retryBackoffSeconds(1, { baseMin: 1, sourceId: 'kev' }), 'retry backoff grows');
+  ok(SP.retryBackoffSeconds(99, { baseMin: 60 }) <= 3600, 'retry backoff capped');
+  const before = st.vulns.length;
+  const r304 = SP.applyIntelUpdate(st, 'kev', { status: 304 }, '2026-12-20T01:00:00Z');
+  ok(r304.changed === false && st.vulns.length === before &&
+     st.intelSources.kev.checkedAt === '2026-12-20T01:00:00Z', '304 keeps data, updates checkedAt');
+  const rErr = SP.applyIntelUpdate(st, 'hkcert', { error: 'offline' }, '2026-12-20T01:00:00Z');
+  ok(rErr.retryInSec > 0 && st.intelSources.hkcert.nextRetryAt > '2026-12-20T01:00:00Z',
+     'failure schedules backoff retry');
+  const rOk = SP.applyIntelUpdate(st, 'ghsa',
+    { vulns: [{ id: 'CVE-2026-9999', title: 'x', product: 'openssl', source: 'GitHub Advisory Database', cvss: 7 }],
+      count: 1, etag: '"g1"' }, '2026-12-20T02:00:00Z');
+  ok(rOk.added === 1 && st.intelSources.ghsa.etag === '"g1"', 'update merges + stores etag');
+  ok(SP.logReview(st, { query: 'intel_update' }).total >= 2, 'intel updates in log centre');
+  const dash = SP.intelFreshnessDashboard(st, '2026-12-20T03:00:00Z');
+  ok(dash.rows.length === 11 && dash.assetsUploaded === false, 'freshness dashboard rows');
+  ok(dash.rows.find(x => x.id === 'debian').status === 'unverified', 'dashboard unverified labelled');
+  ok(dash.rows.find(x => x.id === 'kev').status === 'fresh', 'dashboard fresh status');
+  const staleDash = SP.intelFreshnessDashboard(
+    { vulns: [], intelSources: { kev: { fetchedAt: '2026-01-01T00:00:00Z', count: 1 } } },
+    '2026-12-20T00:00:00Z');
+  ok(staleDash.rows.find(x => x.id === 'kev').status === 'stale' && staleDash.staleCount >= 1,
+     'dashboard stale warning');
+  const idx = SP.buildVulnIndex(st.vulns);
+  ok(idx.stats.total === st.vulns.length && idx.stats.tokens > 0, 'vuln index stats');
+  const sw = [{ name: 'openssl', version: '1.0', assetId: 'a1' }];
+  const vulns2 = [{ id: 'CVE-1', product: 'openssl', source: 'OSV.dev',
+    affected: [{ package: 'openssl', ranges: [{ introduced: '0', fixed: '2.0' }] }] },
+    { id: 'CVE-2', product: 'other', source: 'OSV.dev',
+    affected: [{ package: 'other', ranges: [{ fixed: '9' }] }] }];
+  ok(JSON.stringify(SP.matchSoftwareVulnsIndexed(sw, vulns2)) ===
+     JSON.stringify(SP.matchSoftwareVulns(sw, vulns2)), 'indexed software match equals full scan');
+  ok(SP.matchIntelIndexed([{ id: 'a1', os: 'Windows', name: 'Office PC', software: [] }],
+     [{ id: 'CVE-9', vendor: 'Microsoft', product: 'Windows', title: 'Windows flaw', source: 'CISA KEV' }]).length === 1,
+     'indexed intel match finds candidate');
+  SP.getVulnIndex(st.vulns);
+  ok(SP.getVulnIndex(st.vulns).cached === true, 'vuln index cached');
+  const pack = SP.offlineIntelPack(st);
+  ok(pack.packVersion === 3 && pack.containsAssets === false && pack.dashboard.rows.length === 11,
+     'offline pack v3 with dashboard');
+  const st2 = SP.demoData(); const imp = SP.importOfflineIntelPack(st2, pack);
+  ok(imp.ok && imp.assetsUploaded === false, 'offline pack v3 import');
+  const ghsaRest = SP.parseGHSA([{ ghsa_id: 'GHSA-x', cve_id: 'CVE-2026-5', summary: 's',
+    severity: 'high', published_at: '2026-12-19T00:00:00Z', html_url: 'https://github.com/advisories/GHSA-x',
+    vulnerabilities: [{ package: { name: 'openssl', ecosystem: 'npm' },
+      vulnerable_version_range: '< 2', first_patched_version: '2.0' }] }]);
+  ok(ghsaRest[0].id === 'CVE-2026-5' && ghsaRest[0].affected[0].ranges[0].fixed === '2.0',
+     'ghsa REST shape parsed');
+  ok(I18N.LANGS.every(l => I18N.STR[l].intel_dash_title && I18N.STR[l].intel_update_all),
+     'trilingual intel dashboard strings');
+}
+
 /* i18n alignment */
 const langs = I18N.LANGS;
 const keySets = langs.map(l => Object.keys(I18N.STR[l]).sort().join('|'));

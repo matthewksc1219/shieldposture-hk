@@ -284,6 +284,106 @@
   }
 
 
+  /* v2.1.0 freshness dashboard + parallel incremental update */
+  function intelDashCard(adv) {
+    ensureOps();
+    var dash = SP.intelFreshnessDashboard(state);
+    var html = '<div class="card"><h2>' + esc(t('intel_dash_title')) + '</h2><p>' +
+      esc(t('intel_dash_desc')) + '</p><p class="muted">' + esc(t('intel_parallel_note')) + '</p>' +
+      (dash.staleCount ? '<p class="banner">' + esc(t('intel_stale_warn').replace('{n}', dash.staleCount)) + '</p>'
+        : '<p><strong>' + esc(t('intel_all_fresh')) + '</strong></p>') +
+      '<div class="stats">' + opsStat(dash.totalVulns, t('intel_db_title')) +
+      opsStat(dash.staleCount, t('intel_status_stale')) +
+      opsStat(dash.index.products, t('intel_products')) +
+      opsStat(dash.index.packages + '/' + dash.index.cpeProducts, t('intel_index')) + '</div>' +
+      '<p class="muted">' + esc(t('intel_index_note')) + '</p>' +
+      '<button class="btn primary" data-intel-update-all type="button">' + esc(t('intel_update_all')) + '</button>' +
+      '<div data-intel-msg role="status"></div>' +
+      '<details' + (adv ? ' open' : '') + '><summary>' + esc(t('intel_dash_title')) + '</summary>' +
+      '<div class="tablewrap"><table><thead><tr><th>' + esc(t('intel_source')) + '</th><th>' +
+      esc(t('intel_count')) + '</th><th>' + esc(t('intel_products')) + '</th><th>' +
+      esc(t('intel_status')) + '</th><th>' + esc(t('intel_last_ok')) + '</th><th>' +
+      esc(t('intel_mode')) + '</th><th>' + esc(t('intel_next_due')) + '</th></tr></thead><tbody>' +
+      dash.rows.map(function (x) {
+        var routeKey = x.route.indexOf('browser') >= 0 ? 'intel_route_browser' :
+          (x.route.indexOf('central') >= 0 ? 'intel_route_central' : 'intel_route_parser');
+        return '<tr><td><strong>' + esc(x.name) + '</strong><br>' +
+          esc(t(x.verified ? 'intel_verified' : 'intel_unverified')) + '</td><td>' + x.count +
+          '</td><td>' + x.products + '</td><td><span class="tag ' +
+          (x.status === 'fresh' ? 'low' : (x.status === 'aging' ? 'medium' : 'high')) + '">' +
+          esc(t('intel_status_' + x.status)) + '</span>' +
+          (x.lastError ? '<br><span class="muted">' + esc(t('intel_last_error')) + ': ' + esc(x.lastError) + '</span>' : '') +
+          '</td><td>' + esc(x.lastSuccess ? x.lastSuccess.slice(0, 16).replace('T', ' ') : t('intel_never')) +
+          (x.ageDays != null ? '<br><span class="muted">' + esc(t('intel_age_days').replace('{n}', x.ageDays)) + '</span>' : '') +
+          '</td><td>' + esc(t(routeKey)) + '<br><span class="muted">' + esc(x.incremental) +
+          (x.conditional ? ' · ' + esc(t('intel_conditional')) : '') + '</span></td><td>' +
+          esc(x.nextRetryAt ? x.nextRetryAt.slice(0, 16).replace('T', ' ') : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div></details></div>';
+    return html;
+  }
+  function fetchIntelSource(plan) {
+    /* Browser cannot set If-None-Match (forbidden header); cache:'no-cache'
+       lets the browser revalidate conditionally itself. Central server
+       sends explicit ETag/Last-Modified headers. Assets never sent. */
+    return fetch(plan.url, { cache: 'no-cache' }).then(function (r) {
+      if (r.status === 304) return { status: 304 };
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      var etag = r.headers.get('ETag') || '', lm = r.headers.get('Last-Modified') || '';
+      return r.text().then(function (text) {
+        var vulns = [], count = 0, cursor = null;
+        if (plan.id === 'kev') { vulns = SP.parseKEV(JSON.parse(text)); count = vulns.length; }
+        else if (plan.id === 'hkcert') { vulns = SP.parseHKCERTRss(text); count = vulns.length; }
+        else if (plan.id === 'ghsa') { vulns = SP.parseGHSA(JSON.parse(text)); count = vulns.length; }
+        else if (plan.id === 'nvd') {
+          var json = JSON.parse(text); vulns = SP.parseNVD(json); count = json.totalResults || vulns.length;
+          var next = (json.startIndex || 0) + (json.resultsPerPage || vulns.length);
+          cursor = next < (json.totalResults || 0) ?
+            { lastModStart: plan.cursor.lastModStart, startIndex: next } : null;
+        }
+        return { status: 200, vulns: vulns, count: count, etag: etag, lastModified: lm, cursor: cursor };
+      });
+    });
+  }
+  function updateAllIntel(msgEl) {
+    ensureOps();
+    var plans = SP.intelUpdatePlan(state).filter(function (p) {
+      return p.verified && p.route.indexOf('browser') >= 0 && p.due;
+    });
+    var concurrency = plans.length ? plans[0].concurrency : 2;
+    var done = 0, okCount = 0;
+    function progress() {
+      if (msgEl) msgEl.textContent = t('intel_updating') + ' ' + done + '/' + plans.length;
+    }
+    progress();
+    var queue = plans.slice();
+    function worker() {
+      var plan = queue.shift();
+      if (!plan) return Promise.resolve();
+      return fetchIntelSource(plan).then(function (res) {
+        var r = SP.applyIntelUpdate(state, plan.id, res);
+        if (r.status === 200 || r.status === 304) okCount++;
+      }).catch(function (e) {
+        SP.applyIntelUpdate(state, plan.id, { error: String(e && e.message || e), cursor: plan.cursor });
+      }).then(function () { done++; progress(); save(); return worker(); });
+    }
+    var workers = [];
+    for (var i = 0; i < Math.min(concurrency, plans.length); i++) workers.push(worker());
+    return Promise.all(workers).then(function () {
+      save(); render();
+      var m = document.querySelector('[data-intel-msg]');
+      if (m) m.textContent = t('intel_update_done') + ' ' + okCount + '/' + plans.length;
+      return { ok: okCount, total: plans.length };
+    });
+  }
+  function bindIntelDash() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-intel-update-all]'), function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        updateAllIntel(document.querySelector('[data-intel-msg]'));
+      });
+    });
+  }
+
   function intelCard() {
     var fresh = SP.intelFreshness(state.intelMeta);
     var related = (state.vulns || []).filter(function (v) { return v.kev && !state.intelHandled[v.id]; }).length;
@@ -291,7 +391,8 @@
       '<p><strong>' + esc(related ? t('intel_related').replace('{n}', related) : t('intel_none_related')) + '</strong></p>' +
       '<p>' + esc(t('intel_last')) + ': ' + esc(fresh.fetchedAt || '—') +
       (fresh.stale ? ' <span class="tag high">' + esc(t('intel_stale')) + '</span>' : '') + '</p>' +
-      '<button class="btn primary" id="intelUpdateBtn" type="button">' + esc(t('intel_update_now')) + '</button>' +
+      '<button class="btn primary" data-intel-update-all type="button">' + esc(t('intel_update_all')) + '</button>' +
+      '<div data-intel-msg role="status"></div>' +
       '<label class="check"><input type="checkbox" id="intelNotify">' + esc(t('intel_notify')) + '</label>' +
       '<div id="intelMsg" role="status"></div></div>';
     return html;
@@ -2743,19 +2844,9 @@
         return '<li><strong>' + esc(x.keys) + '</strong> — ' + esc(t(x.actionKey)) + '</li>';
       }).join('') + '</ul></div>';
 
-    /* Vulnerability DB health + import */
-    html += '<div class="card"><h2>' + esc(t('intel_db_title')) + '</h2><p>' + esc(t('intel_db_desc')) + '</p>' +
-      '<div class="tablewrap"><table><thead><tr><th>' + esc(t('intel_source')) + '</th><th>' +
-      esc(t('intel_count')) + '</th><th>' + esc(t('intel_fresh')) + '</th><th>' + esc(t('intel_last_ok')) +
-      '</th><th>' + esc(t('intel_coverage')) + '</th><th>' + esc(t('intel_licence')) + '</th></tr></thead><tbody>' +
-      db.map(function (x) {
-        return '<tr><td><strong>' + esc(x.name) + '</strong><br>' +
-          esc(t(x.verified ? 'intel_verified' : 'intel_unverified')) + ' · ' + esc(x.connected) +
-          '</td><td>' + x.count + '</td><td>' + esc(x.freshness) + '</td><td>' +
-          esc(x.lastSuccess || '—') + '</td><td>' + esc(x.coverage) + '<br><span class="muted">' +
-          esc(x.update) + '</span></td><td>' + esc(x.licence) + '</td></tr>';
-      }).join('') + '</tbody></table></div>' +
-      '<h3>' + esc(t('intel_import')) + '</h3><p class="muted">' + esc(t('intel_import_desc')) + '</p>' +
+    /* Vulnerability DB freshness dashboard + import */
+    html += intelDashCard(adv) +
+      '<div class="card"><h3>' + esc(t('intel_import')) + '</h3><p class="muted">' + esc(t('intel_import_desc')) + '</p>' +
       '<button class="btn primary" id="intelImportBtn" type="button">' + esc(t('intel_import')) + '</button>' +
       '<input type="file" id="intelFile" accept=".json,.csv,.xml,.rss,application/json,text/csv,text/xml" hidden>' +
       '<button class="btn" id="intelPackExport" type="button">' + esc(t('intel_offline_export')) + '</button>' +
@@ -2796,7 +2887,7 @@
     if (/epss/.test(name) || /^#.*epss/i.test(trimmed) || /^cve\s*,\s*epss/i.test(trimmed)) {
       var map = SP.parseEPSS(text);
       state.vulns = SP.applyEPSS(state.vulns, map);
-      state.intelSources.epss = { count: Object.keys(map).length, fetchedAt: new Date().toISOString() };
+      SP.applyIntelUpdate(state, 'epss', { epssMap: map, count: Object.keys(map).length });
       return { added: 0, merged: Object.keys(map).length, total: state.vulns.length };
     }
     if (trimmed[0] === '<') {
@@ -2821,17 +2912,20 @@
       } else if (json && Array.isArray(json.data) && json.data[0] && json.data[0].epss != null) {
         var emap = SP.parseEPSS(json);
         state.vulns = SP.applyEPSS(state.vulns, emap);
-        state.intelSources.epss = { count: Object.keys(emap).length, fetchedAt: new Date().toISOString() };
+        SP.applyIntelUpdate(state, 'epss', { epssMap: emap, count: Object.keys(emap).length });
         return { added: 0, merged: Object.keys(emap).length, total: state.vulns.length };
       } else incoming = SP.parseScannerReport(text, filename);
     }
-    var result = SP.mergeVulns(state.vulns, incoming || []);
-    state.vulns = result.vulns;
     sourceId = intelSourceId(incoming, sourceId);
     if (SP.VULN_SOURCE_REGISTRY.some(function (x) { return x.id === sourceId; })) {
-      state.intelSources[sourceId] = { count: (incoming || []).length, fetchedAt: new Date().toISOString() };
+      var applied = SP.applyIntelUpdate(state, sourceId,
+        { vulns: incoming || [], count: (incoming || []).length });
+      return { added: applied.added, merged: applied.merged, total: state.vulns.length };
     }
-    state.intelMeta = { source: sourceId, fetchedAt: new Date().toISOString() };
+    var result = SP.mergeVulns(state.vulns, incoming || []);
+    state.vulns = result.vulns;
+    SP.addLog(state, { category: 'import', action: 'intel_import', actor: 'admin',
+      result: 'success', detail: sourceId + ' +' + result.added, source: 'intel_import' });
     return result;
   }
   function bindOps() {
@@ -4110,18 +4204,7 @@ var VIEWS = { home: viewHome, devices: viewDevices, ops: viewOps, scan: viewScan
     Array.prototype.forEach.call(document.querySelectorAll('[data-updstep]'), function (c) {
       c.addEventListener('change', function () { state.updateFlowDone[c.getAttribute('data-updstep')] = c.checked; save(); });
     });
-    var intelBtn = $('intelUpdateBtn');
-    if (intelBtn) intelBtn.addEventListener('click', function () {
-      var m = $('intelMsg'); if (m) m.textContent = '…';
-      /* Download-only: asset list never leaves this device. Failure keeps old intel. */
-      fetch(SP.INTEL_SOURCES.kev.url).then(function (r) { return r.json(); }).then(function (json) {
-        var matched = SP.matchIntel(state.assets, SP.parseKEV(json));
-        var ids = {}; (state.vulns || []).forEach(function (v) { ids[v.id] = true; });
-        matched.forEach(function (v) { if (!ids[v.id]) state.vulns.push(v); });
-        state.intelMeta = { source: 'CISA KEV', fetchedAt: new Date().toISOString() };
-        save(); render();
-      }).catch(function () { if (m) m.textContent = t('intel_failed'); });
-    });
+    bindIntelDash();
     var notify = $('intelNotify');
     if (notify) notify.addEventListener('change', function () {
       if (notify.checked && window.Notification) Notification.requestPermission();
@@ -4530,6 +4613,11 @@ ok(SP.multiSiteReview(state).total >= 1, 'multi site review');
     ok(SP.logReview(ls2,{query:'login'}).total >= 1, 'log search filter');
     ok(document.body.textContent.indexOf(t('log_title')) >= 0 || document.body.textContent.indexOf(t('quick_title')) >= 0, 'quick log visible');
     ok(I18N.LANGS.every(function(l){return !!I18N.STR[l].quick_title && !!I18N.STR[l].log_title;}), 'trilingual quick log strings');
+    ok(SP.intelFreshnessDashboard(state).rows.length === 11, 'intel freshness dashboard 11 rows');
+    ok(SP.intelUpdatePlan(state).every(function(p){return p.assetsUploaded === false;}), 'intel plan no asset upload');
+    ok(SP.intelUpdatePlan(state).filter(function(p){return p.id==='nvd';})[0].url.indexOf('lastModStartDate') >= 0, 'nvd incremental date window');
+    ok(SP.getVulnIndex(state.vulns).index.stats.total === state.vulns.length, 'vuln index built');
+    ok(I18N.LANGS.every(function(l){return !!I18N.STR[l].intel_dash_title && !!I18N.STR[l].intel_update_all;}), 'trilingual intel dashboard strings');
     ok(document.documentElement.scrollWidth <= window.innerWidth + 1, 'no horizontal overflow');
     var pre = document.createElement('pre'); pre.id = 'autotest-results';
     pre.textContent = results.join('\n'); document.body.appendChild(pre);

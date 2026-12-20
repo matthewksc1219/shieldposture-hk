@@ -1,4 +1,4 @@
-# 守網安檢 ShieldPosture HK v2.0.0
+# 守網安檢 ShieldPosture HK v2.1.0
 
 > **俾邊個用**：學校、院舍、NGO、教會、中小企嘅 IT 負責人同管理層——冇專職保安團隊都用到。**點開始**：開網頁版一鍵示範（唔使登記），再用收集器加入自己設備。**界線**：唯讀檢測、修補先批准、資料只存本機/內網、永不賣廣告、唔係 SOC。已知限制見 docs/KNOWN_LIMITATIONS.md。
 > **谁适用**：学校、院舍、NGO、教会、中小企的 IT 负责人和管理层；一键示范不用登记；只读检测、资料只存本机/内网、永不卖广告、不是 SOC。
@@ -18,6 +18,7 @@
 - Windows：`powershell -ExecutionPolicy Bypass -File collectors\Collect-Windows.ps1`
 - Linux：`python3 collectors/collect_linux.py`
 - macOS：`sh collectors/collect_macos.sh`
+- 漏洞庫更新更快更全面（v2.1.0）：增量更新只下載有變（ETag/Last-Modified/NVD 日期窗）、多來源並行下載（KEV/NVD/GitHub Advisory/EPSS/MSRC/HKCERT/廠商公告，逐來源守官方速率上限）、本機 CPE/套件索引加速比對、新鮮度儀表板（逐來源條數/覆蓋產品/幾時更新/過期警告）、失敗自動退避重試、NVD 分頁斷點續傳、離線情報包 v3。資產清單永不上傳。
 - 快速掃描（v2.0.0，重點版）：收集器加 `--quick --subnets 192.168.1.0/24`（Windows `-Quick -Subnets ...`），只探測你授權嘅私人網段（公開/過大網段拒絕唔探），ARP/鄰居表+常見埠溫和並行探測（速率上限預設 10/秒），結果即時串流顯示、新設備即時提醒、離線設備最後出現時間、設備指紋準確度、一鍵快速掃描一頁紙。快速掃描只查重點，全面檢查先查晒 17 項。
 
 產生 JSON 後喺 WebApp「報告與匯入」匯入。腳本唔改系統、唔上傳；取唔到嘅項目如實標 `null`（唔知）。

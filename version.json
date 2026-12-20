@@ -1,5 +1,5 @@
 {
   "app": "ShieldPostureHK",
-  "version": "2.0.0",
-  "notes": "Quick scan (focus-only, authorised private subnets, gentle rate, streaming results, new-device alerts, offline last-seen, fingerprint confidence, one-pager) + log centre (unified scan/patch/login/system/notification records, search/filter/export, retention, masking, secrets never logged). See CHANGELOG.md."
+  "version": "2.1.0",
+  "notes": "Faster + fuller vuln DB updates: incremental ETag/Last-Modified/date-window, parallel multi-source (KEV/NVD/GHSA/EPSS/MSRC/HKCERT/vendor), local CPE/package index, freshness dashboard, retry backoff + resumable NVD cursor, offline pack v3. Assets never uploaded. See CHANGELOG.md."
 }

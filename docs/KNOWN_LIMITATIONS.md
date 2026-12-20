@@ -1,4 +1,4 @@
-# 已知限制（誠實列明，v2.0.0）
+# 已知限制（誠實列明，v2.1.0）
 
 ## 檢測範圍
 - 瀏覽器 WebApp 掃唔到內網所有設備；「一次過掃描」係編排已加入/已匯入/收集器回報資產，未覆蓋會列出點加入。
@@ -35,3 +35,9 @@ A browser cannot scan your whole LAN or cross VLANs; read-only checks, no auto-p
 - 離線/最後出現時間靠收集器/匯入時間戳同完成掃描範圍；部分掃描冇出現唔證明設備離線。
 - 紀錄中心靠本機/中央審計紀錄，唔係 SIEM/SOC；保留期同遮蔽由機構設定，匯出前請檢查。密碼/Key 永不入紀錄並自動清洗。
 - Windows/macOS 收集器快速模式未經真機驗證（Linux 已實測）；真實網絡掃描準確度未驗。
+
+## v2.1.0 漏洞庫更新限制
+- 瀏覽器唔可以手動 set If-None-Match/If-Modified-Since（forbidden header），瀏覽器版靠 cache revalidation，完整條件請求要中央機；部分來源可能因 CORS 喺瀏覽器下載失敗，失敗會記錄並退避，舊資料保留，中央機/離線包後備。
+- NVD 無 Key 速率上限 5 次/30 秒，每輪最多下載 5 頁（1000 條），大窗口要幾輪先追齊，游標會續傳；GitHub Advisory 未登入上限 60 次/小時。
+- OSV 逐套件查詢會上傳套件名，刻意唔用；OSV/Ubuntu/Red Hat 深度資料仍靠批量檔/匯入/廠商 feed。Debian 直接授權未核實，標示未直接接入。
+- 真實來源下載（CORS/機構網絡/速率）未喺真機構環境驗證；測試用 mock 回應驗證增量/304/退避/分頁邏輯。

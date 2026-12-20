@@ -4,7 +4,7 @@ Works in browser (window.SP) and Node (module.exports) for tests. */
 (function (root) {
 'use strict';
 
-var VERSION = '2.0.0';
+var VERSION = '2.1.0';
 var RISKY_PORTS = { 21: 'FTP', 23: 'Telnet', 445: 'SMB', 3389: 'RDP', 5900: 'VNC', 6379: 'Redis', 27017: 'MongoDB'};
 var SEV_DEDUCT = { critical: 15, high: 10, medium: 5, low: 2};
 var SEV_ORDER = { critical: 0, high: 1, medium: 2, low: 3, info: 4};
@@ -734,7 +734,7 @@ return '';
       ops: { coverage: coverageReview(state), sla: slaReview(state),
         exceptions: exceptionReview(state), exposure: exposureReview(state),
         sbom: sbomReview(state), weekly: weeklySummary(state),
-        intelDb: vulnDbHealth(state), schedule: schedulePreview(state.scheduleSettings) },
+        intelDb: vulnDbHealth(state), intelDashboard: intelFreshnessDashboard(state), schedule: schedulePreview(state.scheduleSettings) },
       vlan: vlanReview(state), virtualization: virtualizationReview(state), scoring: securityScore(state), scheduledScan: scheduledScanReview(state), popups: popupDecision(state).bell, networks: networkReview(state), ssidGroups: wifiSsidReview(state), vendorAdvisories: vendorAdvisoryReview(state), networkSchedules: networkScheduleReview(state), deviceHealth: healthReview(state), audit: auditPack(state,{mask:mask}), checklist: comprehensiveChecklist(state), quick: quickOnePager(state,null,{mask:mask}), presence: devicePresence(state), logs: logReview(state,{mask:mask,limit:50})
     };
     if (kind === 'pro') {
@@ -2132,17 +2132,19 @@ function parseGHSA(json){
     json.data.securityAdvisories.nodes)||(json&&json.advisories)||[]);
   return list.map(function(v){
     var cve=(v.identifiers||[]).filter(function(i){return i.type==='CVE';})[0];
-    var pkgs=((v.vulnerabilities&&v.vulnerabilities.nodes)||v.affected||[]).map(function(n){
+    var pkgs=((v.vulnerabilities&&v.vulnerabilities.nodes)||
+      (Array.isArray(v.vulnerabilities)?v.vulnerabilities:null)||v.affected||[]).map(function(n){
       return {package:normalizePackageName(n.package&&n.package.name||n.packageName),
         ecosystem:(n.package&&n.package.ecosystem)||'',
-        ranges:[{fixed:(n.firstPatchedVersion&&n.firstPatchedVersion.identifier)||''}],
-        vulnerableRange:n.vulnerableVersionRange||''};});
-    return {id:(cve&&cve.value)||v.ghsaId||v.id,title:(v.summary||v.description||'').slice(0,200),
+        ranges:[{fixed:(n.firstPatchedVersion&&n.firstPatchedVersion.identifier)||
+          n.first_patched_version||''}],
+        vulnerableRange:n.vulnerableVersionRange||n.vulnerable_version_range||''};});
+    return {id:(cve&&cve.value)||v.cve_id||v.ghsaId||v.ghsa_id||v.id,title:(v.summary||v.description||'').slice(0,200),
       product:pkgs.map(function(x){return x.package;}).join(' '),vendor:'',kev:false,
       cvss:cvssFromSeverityText(v.cvss&&(v.cvss.score||v.cvss))||cvssFromSeverityText(v.severity),
-      source:'GitHub Advisory Database',date:(v.publishedAt||v.published||'').slice(0,10),
+      source:'GitHub Advisory Database',date:(v.publishedAt||v.published_at||v.published||'').slice(0,10),
       fix:'更新到 first patched version',affected:pkgs,
-      url:v.permalink||('https://github.com/advisories/'+(v.ghsaId||''))};
+      url:v.html_url||v.permalink||('https://github.com/advisories/'+(v.ghsaId||v.ghsa_id||''))};
   }).filter(function(v){return v.id;});
 }
 function parseEPSS(input){
@@ -4290,7 +4292,8 @@ function assetLabels(state,baseUrl,limit){
 function offlineIntelPack(state){
   state=state||{};
   var base=intelOfflinePack(state);
-  return {app:'ShieldPostureHK',kind:'offline-intel-pack',packVersion:2,version:VERSION,
+  return {app:'ShieldPostureHK',kind:'offline-intel-pack',packVersion:3,version:VERSION,
+    dashboard:intelFreshnessDashboard(state),indexStats:getVulnIndex(state.vulns||[]).index.stats,
     generatedAt:new Date().toISOString(),
     vulns:base.vulns||state.vulns||[],
     vendorAdvisories:state.vendorAdvisories||[],
@@ -4306,7 +4309,15 @@ function offlineIntelPack(state){
 function importOfflineIntelPack(state,pack){
   if(!pack||pack.kind!=='offline-intel-pack')return {ok:false,error:'not_offline_intel_pack'};
   var before=(state.vulns||[]).length;
-  var r=importIntelPack(state,{kind:'intel-offline-pack',vulns:pack.vulns||[],sources:pack.sources||{}});
+  var newerSources={};
+  Object.keys(pack.sources||{}).forEach(function(id){
+    var cur=(state.intelSources||{})[id]||{}, inc=pack.sources[id]||{};
+    if(!cur.fetchedAt||(inc.fetchedAt&&inc.fetchedAt>=cur.fetchedAt)) newerSources[id]=inc;});
+  var r=importIntelPack(state,{kind:'intel-offline-pack',vulns:pack.vulns||[],sources:newerSources});
+  _vulnIndexCache={key:'',index:null};
+  addLog(state,{category:'import',action:'offline_intel_pack_import',actor:'admin',
+    result:'success',detail:'pack v'+(pack.packVersion||2)+' vulns='+(pack.vulns||[]).length,
+    source:'offline_pack'});
   var advBefore=(state.vendorAdvisories||[]).length;
   state.vendorAdvisories=mergeVendorAdvisories(state.vendorAdvisories||[],
     pack.vendorAdvisories||[]);
@@ -5117,6 +5128,246 @@ function quickObservationsFromState(state,opts){
   return obs;
 }
 
+
+/* ---------- v2.1.0 faster + fuller vulnerability DB updates ----------
+   Incremental (ETag/Last-Modified/date-window), parallel across hosts,
+   local CPE/package index, freshness dashboard, retry with backoff and
+   resumable cursors. Intel is downloaded INTO the institution only;
+   asset/software lists are never sent to any source (that is why OSV
+   per-package query is deliberately NOT used: it would upload package
+   names; OSV stays bulk-file/parser + offline import). */
+var INTEL_UPDATE_META={
+ kev:{route:'browser+central',incremental:'etag',minIntervalSec:6,staleDays:7},
+ nvd:{route:'browser+central',incremental:'date-window',minIntervalSec:6,staleDays:7},
+ osv:{route:'parser+offline',incremental:'bulk-file',minIntervalSec:3600,staleDays:30},
+ ghsa:{route:'browser+central',incremental:'etag',minIntervalSec:60,staleDays:7},
+ epss:{route:'central',incremental:'etag',minIntervalSec:6,staleDays:3},
+ msrc:{route:'central',incremental:'etag',minIntervalSec:3600,staleDays:40},
+ ubuntu:{route:'central',incremental:'etag',minIntervalSec:3600,staleDays:30},
+ redhat:{route:'central',incremental:'etag',minIntervalSec:3600,staleDays:30},
+ debian:{route:'parser-only',incremental:'bulk-file',minIntervalSec:3600,staleDays:30},
+ hkcert:{route:'browser+central',incremental:'etag',minIntervalSec:15,staleDays:14},
+ vendor:{route:'central',incremental:'etag',minIntervalSec:900,staleDays:30}};
+function intelSourceMeta(id){
+  var src=VULN_SOURCE_REGISTRY.filter(function(s){return s.id===id;})[0]||{};
+  var m=INTEL_UPDATE_META[id]||{};
+  return Object.assign({},src,m,{id:id});
+}
+function retryBackoffSeconds(attempt,opts){
+  opts=opts||{};
+  var base=Math.max(5,Math.min(3600,(opts.baseMin||1)*60));
+  var cap=Math.max(base,Math.min(86400,opts.capSec||3600));
+  var exp=Math.min(cap,base*Math.pow(2,Math.max(0,(attempt||1)-1)));
+  var jitter=exp*0.2*((parseInt(hashText(String(opts.sourceId||'')+':'+attempt),16)%100)/100);
+  return Math.round(Math.min(cap,exp+jitter));
+}
+function isoDay(d){return new Date(d).toISOString();}
+function intelUpdatePlan(state,now){
+  state=state||{}; var nowMs=now?Date.parse(now):Date.now();
+  var settings=clampScheduleSettings(state.scheduleSettings||defaultScheduleSettings(state.orgType));
+  var meta=state.intelSources||{};
+  var ids=VULN_SOURCE_REGISTRY.map(function(s){return s.id;}).concat(['vendor']);
+  return ids.map(function(id){
+    var src=intelSourceMeta(id), m=meta[id]||{};
+    var interval=Math.max(src.minIntervalSec||6,
+      (settings.rate.sourceIntervalSec||{})[id]||0,
+      id==='vendor'?(settings.rate.sourceIntervalSec||{}).vendor||0:0);
+    var url=src.url||'';
+    if(id==='ghsa') url='https://api.github.com/advisories?per_page=100&sort=published&direction=desc';
+    if(id==='ubuntu') url='https://ubuntu.com/security/notices/rss.xml';
+    if(id==='redhat') url='https://access.redhat.com/security/data/metrics/rhsa.rss';
+    var cursor=m.cursor||null;
+    if(id==='nvd'){
+      var last=m.fetchedAt?Date.parse(m.fetchedAt):NaN;
+      var start=isNaN(last)?nowMs-7*864e5:Math.max(last-864e5,nowMs-119*864e5);
+      var startIndex=(cursor&&cursor.lastModStart===isoDay(start))?(cursor.startIndex||0):0;
+      url=src.url+'?lastModStartDate='+encodeURIComponent(isoDay(start))+
+        '&lastModEndDate='+encodeURIComponent(isoDay(nowMs))+
+        '&resultsPerPage=200&startIndex='+startIndex;
+      cursor={lastModStart:isoDay(start),lastModEnd:isoDay(nowMs),startIndex:startIndex};
+    }
+    var headers={};
+    if(m.etag) headers['If-None-Match']=m.etag;
+    if(m.lastModified) headers['If-Modified-Since']=m.lastModified;
+    var nextRetryAt=m.nextRetryAt||'';
+    return {id:id,name:src.name||id,verified:!!src.verified,route:src.route,
+      incremental:src.incremental,url:url,headers:headers,
+      conditional:!!(m.etag||m.lastModified),minIntervalSec:interval,
+      concurrency:Math.max(1,Math.min(4,settings.rate.concurrency||2)),
+      retryMax:settings.rate.retryMax,retryIntervalMin:settings.rate.retryIntervalMin,
+      staleDays:src.staleDays,cursor:cursor,lastSuccess:m.fetchedAt||'',
+      lastChecked:m.checkedAt||'',lastError:m.lastError||'',
+      nextRetryAt:nextRetryAt,due:!nextRetryAt||Date.parse(nextRetryAt)<=nowMs,
+      assetsUploaded:false};
+  });
+}
+function applyIntelUpdate(state,id,result,now){
+  state=state||{}; result=result||{};
+  state.intelSources=state.intelSources||{}; state.vulns=state.vulns||[];
+  var stamp=now||new Date().toISOString();
+  var m=Object.assign({},state.intelSources[id]||{});
+  var settings=clampScheduleSettings(state.scheduleSettings||defaultScheduleSettings(state.orgType));
+  if(result.status===304){
+    m.checkedAt=stamp; m.lastError=''; m.nextRetryAt=''; m.attempts=0;
+    if(result.etag) m.etag=result.etag;
+    if(result.lastModified) m.lastModified=result.lastModified;
+    state.intelSources[id]=m;
+    addLog(state,{at:stamp,category:'import',action:'intel_not_modified',actor:'system',
+      result:'success',detail:id+' unchanged (304), no re-download',source:'intel_update'});
+    return {id:id,status:304,changed:false,count:m.count||0,added:0,merged:0};
+  }
+  if(result.error||(result.status&&result.status>=400)){
+    var attempts=(m.attempts||0)+1;
+    var wait=retryBackoffSeconds(attempts,{baseMin:settings.rate.retryIntervalMin,sourceId:id});
+    m.checkedAt=stamp; m.attempts=attempts;
+    m.lastError=String(result.error||('HTTP '+result.status)).slice(0,200);
+    m.nextRetryAt=new Date(Date.parse(stamp)+wait*1000).toISOString();
+    if(result.cursor) m.cursor=result.cursor; /* resume point kept */
+    state.intelSources[id]=m;
+    addLog(state,{at:stamp,category:'import',action:'intel_update_failed',actor:'system',
+      result:'failed',detail:id+' '+m.lastError+' retry in '+wait+'s',source:'intel_update'});
+    return {id:id,status:result.status||0,changed:false,error:m.lastError,
+      attempts:attempts,retryInSec:wait,nextRetryAt:m.nextRetryAt,count:m.count||0};
+  }
+  var added=0,merged=0;
+  if(result.epssMap){
+    state.vulns=applyEPSS(state.vulns,result.epssMap);
+    merged=Object.keys(result.epssMap).length;
+  }
+  if(result.vulns&&result.vulns.length){
+    var r=mergeVulns(state.vulns,result.vulns);
+    state.vulns=r.vulns; added=r.added; merged+=r.merged;
+  }
+  m.count=result.count!=null?result.count:(result.vulns?result.vulns.length:(m.count||0));
+  m.fetchedAt=stamp; m.checkedAt=stamp; m.lastError=''; m.nextRetryAt=''; m.attempts=0;
+  if(result.etag) m.etag=result.etag;
+  if(result.lastModified) m.lastModified=result.lastModified;
+  if(result.cursor!==undefined) m.cursor=result.cursor;
+  if(result.products!=null) m.products=result.products;
+  state.intelSources[id]=m;
+  state.intelMeta={source:id,fetchedAt:stamp};
+  _vulnIndexCache={key:'',index:null};
+  addLog(state,{at:stamp,category:'import',action:'intel_update',actor:'system',
+    result:'success',detail:id+' count='+m.count+' added='+added+' merged='+merged,
+    source:'intel_update'});
+  return {id:id,status:200,changed:true,count:m.count,added:added,merged:merged};
+}
+/* Local index: CPE product / package / vendor-product tokens -> vulns.
+   Matching then touches only candidate vulns instead of the whole DB. */
+var _vulnIndexCache={key:'',index:null};
+function vulnProductTokens(v){
+  var toks={};
+  String((v.vendor||'')+' '+(v.product||'')).toLowerCase()
+    .split(/[^a-z0-9]+/).forEach(function(t){if(t.length>=3)toks[t]=true;});
+  (v.affectedProducts||[]).forEach(function(p){
+    String(p).toLowerCase().split(/[^a-z0-9]+/)
+      .forEach(function(t){if(t.length>=3)toks[t]=true;});});
+  return Object.keys(toks);
+}
+function buildVulnIndex(vulns){
+  var byId={},byPackage={},byCpe={},byToken={},products={};
+  (vulns||[]).forEach(function(v){
+    byId[String(v.id||'').toUpperCase()]=v;
+    (v.aliases||[]).forEach(function(a){byId[String(a).toUpperCase()]=v;});
+    (v.affected||[]).forEach(function(aff){
+      if(!aff.package) return;
+      (byPackage[aff.package]=byPackage[aff.package]||[]).push(v);
+      products[aff.package]=true;});
+    String(v.product||'').split(/\s+/).forEach(function(p){
+      var cpe=parseCPE(p);
+      if(cpe){var k=normalizePackageName(cpe.product);
+        (byCpe[k]=byCpe[k]||[]).push(v); products[k]=true;}});
+    vulnProductTokens(v).forEach(function(t){
+      (byToken[t]=byToken[t]||[]).push(v);});
+    if(v.product&&v.product.indexOf('cpe:')<0)
+      products[normalizePackageName(v.product)]=true;
+  });
+  return {byId:byId,byPackage:byPackage,byCpe:byCpe,byToken:byToken,
+    stats:{total:(vulns||[]).length,packages:Object.keys(byPackage).length,
+      cpeProducts:Object.keys(byCpe).length,tokens:Object.keys(byToken).length,
+      products:Object.keys(products).filter(Boolean).length}};
+}
+function getVulnIndex(vulns){
+  vulns=vulns||[];
+  var key=vulns.length+':'+hashText(vulns.map(function(v){
+    return v.id+'@'+(v.date||'');}).join('|'));
+  if(_vulnIndexCache.key===key&&_vulnIndexCache.index)
+    return {index:_vulnIndexCache.index,cached:true};
+  var index=buildVulnIndex(vulns);
+  _vulnIndexCache={key:key,index:index};
+  return {index:index,cached:false};
+}
+function matchSoftwareVulnsIndexed(software,vulns){
+  var index=(vulns&&vulns.byPackage)?vulns:getVulnIndex(vulns).index;
+  var candidates={},list=[];
+  (software||[]).forEach(function(sw){
+    var name=normalizePackageName(sw.name);
+    [].concat(index.byPackage[name]||[],index.byCpe[name]||[])
+      .forEach(function(v){if(!candidates[v.id]){candidates[v.id]=true;list.push(v);}});
+  });
+  return matchSoftwareVulns(software,list);
+}
+function matchIntelIndexed(assets,vulns){
+  var index=(vulns&&vulns.byToken)?vulns:getVulnIndex(vulns).index;
+  var candidates={},list=[];
+  (assets||[]).forEach(function(a){
+    var terms=[a.os,a.name].concat((a.software||[]).map(function(s){return s.name||s;}));
+    terms.forEach(function(t){
+      String(t||'').toLowerCase().split(/[^a-z0-9]+/).forEach(function(tok){
+        (index.byToken[tok]||[]).forEach(function(v){
+          if(!candidates[v.id]){candidates[v.id]=true;list.push(v);}});});
+    });
+  });
+  return matchIntel(assets,list);
+}
+function intelFreshnessDashboard(state,now){
+  state=state||{}; var nowMs=now?Date.parse(now):Date.now();
+  var meta=state.intelSources||{}, vulns=state.vulns||[];
+  var plan={}; intelUpdatePlan(state,now).forEach(function(p){plan[p.id]=p;});
+  var rows=VULN_SOURCE_REGISTRY.map(function(src){
+    var m=meta[src.id]||{}, sm=intelSourceMeta(src.id);
+    var mine=vulns.filter(function(v){
+      return (v.sources||[v.source||'']).join(' ').toLowerCase()
+        .indexOf(src.id==='kev'?'kev':src.id)>=0||
+        String(v.source||'').toLowerCase()
+          .indexOf(src.name.split(' ')[0].toLowerCase())>=0;});
+    var products={};
+    mine.forEach(function(v){vulnProductTokens(v).forEach(function(t){products[t]=true;});
+      (v.affected||[]).forEach(function(a){if(a.package)products[a.package]=true;});});
+    var age=m.fetchedAt?(nowMs-Date.parse(m.fetchedAt))/864e5:null;
+    var status=!src.verified?'unverified':(age==null?'none':
+      (age<=sm.staleDays?'fresh':(age<=sm.staleDays*3?'aging':'stale')));
+    return {id:src.id,name:src.name,verified:src.verified,route:sm.route,
+      incremental:sm.incremental,count:m.count!=null?m.count:mine.length,
+      products:m.products!=null?m.products:Object.keys(products).length,
+      coverage:src.coverage,licence:src.licence,lastSuccess:m.fetchedAt||'',
+      lastChecked:m.checkedAt||'',ageDays:age==null?null:Math.floor(age),
+      status:status,stale:status==='stale'||status==='none',
+      lastError:m.lastError||'',nextRetryAt:m.nextRetryAt||'',
+      conditional:!!(m.etag||m.lastModified),
+      nextDue:plan[src.id]?(plan[src.id].nextRetryAt||''):''};
+  });
+  var adv=state.vendorAdvisories||[];
+  rows.push({id:'vendor',name:'Vendor advisories',verified:true,route:'central',
+    incremental:'etag',count:adv.length,
+    products:Object.keys(adv.reduce(function(o,a){o[a.vendor||'']=true;return o;},{})).length,
+    coverage:'廠商公告',licence:'逐廠商官方渠道',
+    lastSuccess:(meta.vendor||{}).fetchedAt||'',lastChecked:(meta.vendor||{}).checkedAt||'',
+    ageDays:(meta.vendor||{}).fetchedAt?
+      Math.floor((nowMs-Date.parse(meta.vendor.fetchedAt))/864e5):null,
+    status:adv.length?'fresh':'none',stale:!adv.length,
+    lastError:(meta.vendor||{}).lastError||'',nextRetryAt:(meta.vendor||{}).nextRetryAt||'',
+    conditional:!!((meta.vendor||{}).etag||(meta.vendor||{}).lastModified),nextDue:''});
+  var idx=getVulnIndex(vulns);
+  return {rows:rows,totalVulns:vulns.length,
+    totalCount:rows.reduce(function(n,r){return n+(r.count||0);},0),
+    staleCount:rows.filter(function(r){return r.stale&&r.verified;}).length,
+    unverifiedCount:rows.filter(function(r){return !r.verified;}).length,
+    errorCount:rows.filter(function(r){return r.lastError;}).length,
+    index:idx.index.stats,indexCached:idx.cached,assetsUploaded:false,
+    generatedAt:new Date(nowMs).toISOString()};
+}
+
 /* ---------- v2.0.0 log centre: one clear list, secrets never logged ---------- */
 var LOG_CATEGORIES=['scan','patch','login','system','notification','report','import','settings','incident'];
 function redactLogText(v){
@@ -5267,7 +5518,7 @@ localAnalysis: localAnalysis, SCAN_CATEGORIES: SCAN_CATEGORIES, scanPlan: scanPl
     findingCategory: findingCategory, categorizedFindings: categorizedFindings, roleTabs: roleTabs, assignmentStatus: assignmentStatus, buildDiagram: buildDiagram, mergeDiagram: mergeDiagram,
     autoLayout: autoLayout, nodeHealth: nodeHealth, ROOM_TEMPLATES: ROOM_TEMPLATES, ORG_TEMPLATES: ORG_TEMPLATES, applyOrgTemplate: applyOrgTemplate, orgRoleKey: orgRoleKey, CLOUD_ROOM: CLOUD_ROOM, UNASSIGNED_ROOM: UNASSIGNED_ROOM, normalizeRoom: normalizeRoom, effectiveRooms: effectiveRooms, roomById: roomById, assetRoomId: assetRoomId, addRoom: addRoom, renameRoom: renameRoom, deleteRoom: deleteRoom, assignAssets: assignAssets, roomSummary: roomSummary, roomCsvRows: roomCsvRows, parseRoomCSV: parseRoomCSV, applyRoomImport: applyRoomImport, filterDiagram: filterDiagram, CLOUD_CHECKS: CLOUD_CHECKS, AI_PROVIDERS: AI_PROVIDERS, guessProvider: guessProvider, wifiAps: wifiAps, wifiFindings: wifiFindings, INTEL_SOURCES: INTEL_SOURCES, parseKEV: parseKEV, parseNVD: parseNVD, intelFreshness: intelFreshness, matchIntel: matchIntel, CLOUD_PROVIDERS: CLOUD_PROVIDERS, cloudSnapshotFindings: cloudSnapshotFindings, updateRecommendations: updateRecommendations, checkUpdateCompatibility: checkUpdateCompatibility, UPDATE_FLOW_STEPS: UPDATE_FLOW_STEPS, updateFlow: updateFlow, aiAdvisor: aiAdvisor, TOUR_STEPS: TOUR_STEPS, TUTORIAL_TASKS: TUTORIAL_TASKS, ROLE_PATHS: ROLE_PATHS, FAQ_ITEMS: FAQ_ITEMS, tutorialPath: tutorialPath, searchFaq: searchFaq, makePracticeState: makePracticeState, practiceIsolationOk: practiceIsolationOk, backupReview: backupReview, accountReview: accountReview, phishingCheck: phishingCheck, assetLifecycle: assetLifecycle, complianceReview: complianceReview, trendReview: trendReview, vendorReview: vendorReview, BACKUP_TIME_TEMPLATES: BACKUP_TIME_TEMPLATES, backupScheduleReview: backupScheduleReview, securityCentre: securityCentre, unifiedTodos: unifiedTodos, incidentTimeline: incidentTimeline, DEVICE_TYPES: DEVICE_TYPES, deviceKind: deviceKind, ensureSync: ensureSync, queueChange: queueChange, flushDecision: flushDecision, markSynced: markSynced, syncStatus: syncStatus, pairingIssue: pairingIssue, pairingRedeem: pairingRedeem, revokeDevice: revokeDevice, activeDevices: activeDevices, relayPackage: relayPackage, relayDiff: relayDiff, relayMerge: relayMerge, encryptRelay: encryptRelay, decryptRelay: decryptRelay, relayCryptoAvailable: relayCryptoAvailable, CROSS_DEVICE_MODES: CROSS_DEVICE_MODES, ROLE_DEVICE_EXAMPLES: ROLE_DEVICE_EXAMPLES, findingConfidence: findingConfidence, coverageReview: coverageReview, rescanReview: rescanReview, exceptionReview: exceptionReview, SLA_DEFAULT_DAYS: SLA_DEFAULT_DAYS, slaReview: slaReview, discoveryReview: discoveryReview, exposureReview: exposureReview, parseSoftwareCSV: parseSoftwareCSV, sbomReview: sbomReview, weeklySummary: weeklySummary, notificationTemplate: notificationTemplate, searchAssets: searchAssets, bulkAssign: bulkAssign, SHORTCUTS: SHORTCUTS, VULN_SOURCE_REGISTRY: VULN_SOURCE_REGISTRY, normalizePackageName: normalizePackageName, parseCPE: parseCPE, compareVersions: compareVersions, versionInRange: versionInRange, parseOSV: parseOSV, parseGHSA: parseGHSA, parseEPSS: parseEPSS, applyEPSS: applyEPSS, sortByRisk: sortByRisk, parseMSRC: parseMSRC, parseCSAF: parseCSAF, parseHKCERTRss: parseHKCERTRss, parseScannerCSV: parseScannerCSV, parseWazuhJSON: parseWazuhJSON, parseScannerXML: parseScannerXML, parseScannerReport: parseScannerReport, mergeVulns: mergeVulns, matchSoftwareVulns: matchSoftwareVulns, vulnDbHealth: vulnDbHealth, intelOfflinePack: intelOfflinePack, importIntelPack: importIntelPack, SCHEDULE_TASKS: SCHEDULE_TASKS, OFFPEAK_TEMPLATES: OFFPEAK_TEMPLATES, SOURCE_RATE_LIMITS: SOURCE_RATE_LIMITS, defaultScheduleSettings: defaultScheduleSettings, applySchedulePreset: applySchedulePreset, clampScheduleSettings: clampScheduleSettings, nextRun: nextRun, schedulePreview: schedulePreview, exportScheduleSettings: exportScheduleSettings, importScheduleSettings: importScheduleSettings, HYPERVISORS: HYPERVISORS, vlanReview: vlanReview, virtualizationReview: virtualizationReview, parseVirtualizationCSV: parseVirtualizationCSV, parseVirtualizationJSON: parseVirtualizationJSON, virtualizationTemplate: virtualizationTemplate, vlanTemplate: vlanTemplate, parseVlanCSV: parseVlanCSV, SCORE_CATEGORIES: SCORE_CATEGORIES, SCORE_WEIGHT_TEMPLATES: SCORE_WEIGHT_TEMPLATES, scoreGrade: scoreGrade, normalizeScoreWeights: normalizeScoreWeights, securityScore: securityScore, SCAN_SCOPES: SCAN_SCOPES, defaultScheduledScan: defaultScheduledScan, ensureScheduledScan: ensureScheduledScan, previousRun: previousRun, scheduledScanReview: scheduledScanReview, scopedAssets: scopedAssets, runScheduledScan: runScheduledScan, scanNoticeTemplate: scanNoticeTemplate, POPUP_CATEGORIES: POPUP_CATEGORIES, QUIET_TEMPLATES: QUIET_TEMPLATES, defaultPopupSettings: defaultPopupSettings, ensurePopup: ensurePopup, isQuietTime: isQuietTime, popupCandidates: popupCandidates, popupDecision: popupDecision, markPopup: markPopup,NETWORK_TYPES:NETWORK_TYPES,NETWORK_PURPOSES:NETWORK_PURPOSES,NETWORK_ISOLATION:NETWORK_ISOLATION,normalizeNetwork:normalizeNetwork,normalizeWifiAp:normalizeWifiAp,derivedNetworks:derivedNetworks,effectiveNetworks:effectiveNetworks,ensureNetworks:ensureNetworks,networkById:networkById,addNetwork:addNetwork,updateNetwork:updateNetwork,deleteNetwork:deleteNetwork,assignAssetsToNetwork:assignAssetsToNetwork,assetNetworkId:assetNetworkId,suggestNetworkForAsset:suggestNetworkForAsset,wifiSsidReview:wifiSsidReview,networkFindings:networkFindings,networkReview:networkReview,networkCsvRows:networkCsvRows,parseNetworkCSV:parseNetworkCSV,applyNetworkImport:applyNetworkImport,ensureNetworkSchedules:ensureNetworkSchedules,networkScheduleReview:networkScheduleReview,runNetworkScheduledScan:runNetworkScheduledScan,VENDOR_REGISTRY:VENDOR_REGISTRY,vendorById:vendorById,vendorRecommendations:vendorRecommendations,normalizeVendorAdvisory:normalizeVendorAdvisory,parseVendorFeed:parseVendorFeed,parseVendorAdvisoryImport:parseVendorAdvisoryImport,mergeVendorAdvisories:mergeVendorAdvisories,matchVendorAdvisories:matchVendorAdvisories,vendorAdvisoryReview:vendorAdvisoryReview,vendorFetchPlan:vendorFetchPlan,ENDPOINT_BRANDS:ENDPOINT_BRANDS,isComputer:isComputer,endpointStatus:endpointStatus,patchInfo:patchInfo,deviceHealth:deviceHealth,healthReview:healthReview,auditControls:auditControls,auditSample:auditSample,auditPack:auditPack,CHECKLIST_ITEMS:CHECKLIST_ITEMS,comprehensiveChecklist:comprehensiveChecklist,hashText:hashText,REPORT_TYPES:REPORT_TYPES,reportTypeData:reportTypeData,saveReportRecord:saveReportRecord,searchReports:searchReports,pruneReports:pruneReports,qrEncode:qrEncode,qrSvg:qrSvg,ONBOARD_STEPS:ONBOARD_STEPS,onboardingReview:onboardingReview,COLLECTOR_GUIDES:COLLECTOR_GUIDES,collectorGuide:collectorGuide,sharePack:sharePack,sharePackLeaks:sharePackLeaks,workOrders:workOrders,workOrderCsvRows:workOrderCsvRows,assetLabel:assetLabel,assetLabels:assetLabels,offlineIntelPack:offlineIntelPack,importOfflineIntelPack:importOfflineIntelPack,paginate:paginate,perfReview:perfReview,accessibilityReview:accessibilityReview,siteSummaryFile:siteSummaryFile,importSiteSummaries:importSiteSummaries,multiSiteReview:multiSiteReview,budgetPlan:budgetPlan,EXERCISE_SCENARIOS:EXERCISE_SCENARIOS,exerciseReview:exerciseReview,recordExercise:recordExercise,contractRegister:contractRegister,POSTER_LINES:POSTER_LINES,feedbackTemplate:feedbackTemplate,versionUpdateReview:versionUpdateReview,aiAnswer:aiAnswer,weaknessChain:weaknessChain,vendorSummary:vendorSummary,phishingExplain:phishingExplain,patchSchedule:patchSchedule,anomalyReview:anomalyReview,managementSummary:managementSummary,trainingQuiz:trainingQuiz,POLICY_TEMPLATES:POLICY_TEMPLATES,policyLibrary:policyLibrary,GOV_ROLES:GOV_ROLES,responsibilityMatrix:responsibilityMatrix,maturityReview:maturityReview,INCIDENT_ROLES:INCIDENT_ROLES,incidentCommand:incidentCommand,MEETING_AGENDA:MEETING_AGENDA,defenceCalendar:defenceCalendar,buildIcs:buildIcs,calendarExport:calendarExport,
 QUICK_COMMON_PORTS:QUICK_COMMON_PORTS,QUICK_FOCUS_ITEMS:QUICK_FOCUS_ITEMS,parseIPv4:parseIPv4,isPrivateIPv4:isPrivateIPv4,parseCIDR:parseCIDR,ipInCidr:ipInCidr,defaultQuickSettings:defaultQuickSettings,clampQuickSettings:clampQuickSettings,ensureQuick:ensureQuick,authorizedQuickTargets:authorizedQuickTargets,quickEstimateSeconds:quickEstimateSeconds,quickScanPlan:quickScanPlan,normalizeMac:normalizeMac,fingerprintDevice:fingerprintDevice,normalizeQuickObservation:normalizeQuickObservation,quickObservationHash:quickObservationHash,classifyQuickObservation:classifyQuickObservation,devicePresence:devicePresence,runQuickScan:runQuickScan,applyQuickScan:applyQuickScan,acknowledgeNewDevice:acknowledgeNewDevice,quickOnePager:quickOnePager,quickObservationsFromState:quickObservationsFromState,
-LOG_CATEGORIES:LOG_CATEGORIES,redactLogText:redactLogText,normalizeLogEntry:normalizeLogEntry,ensureLogs:ensureLogs,pruneLogs:pruneLogs,addLog:addLog,derivedLogs:derivedLogs,logReview:logReview,logCsvRows:logCsvRows};
+INTEL_UPDATE_META:INTEL_UPDATE_META,intelSourceMeta:intelSourceMeta,retryBackoffSeconds:retryBackoffSeconds,intelUpdatePlan:intelUpdatePlan,applyIntelUpdate:applyIntelUpdate,buildVulnIndex:buildVulnIndex,getVulnIndex:getVulnIndex,matchSoftwareVulnsIndexed:matchSoftwareVulnsIndexed,matchIntelIndexed:matchIntelIndexed,intelFreshnessDashboard:intelFreshnessDashboard,LOG_CATEGORIES:LOG_CATEGORIES,redactLogText:redactLogText,normalizeLogEntry:normalizeLogEntry,ensureLogs:ensureLogs,pruneLogs:pruneLogs,addLog:addLog,derivedLogs:derivedLogs,logReview:logReview,logCsvRows:logCsvRows};
 if (typeof module!== 'undefined' && module.exports) module.exports = api;
 root.SP = api;
 })(typeof window!== 'undefined'? window: globalThis);

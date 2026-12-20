@@ -12,7 +12,7 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 DIST = ROOT / "dist"
 EXCLUDE_DIRS = {"dist", "screenshots", ".git", "__pycache__"}
 SECRET_RE = re.compile(

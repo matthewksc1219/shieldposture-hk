@@ -94,11 +94,16 @@ class Store:
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 HKCERT_URL = "https://www.hkcert.org/getrss/security-bulletin"
-# Official/polite minimum intervals (seconds). User rate settings can slow
-# these down, never speed them past the source limit.
-SOURCE_MIN_INTERVAL = {"kev": 6, "epss": 6, "hkcert": 15, "nvd": 6, "vendor": 900}
+NVD_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+GHSA_URL = "https://api.github.com/advisories?per_page=100&sort=published&direction=desc"
+MSRC_URL = "https://api.msrc.microsoft.com/cvrf/v3.0/updates"
+# Official/polite minimum intervals (seconds) between requests to the SAME
+# source. User rate settings can slow these down, never speed them past
+# the source limit. Different hosts may download in parallel.
+SOURCE_MIN_INTERVAL = {"kev": 6, "epss": 6, "hkcert": 15, "nvd": 6,
+                       "ghsa": 60, "msrc": 3600, "vendor": 900}
 def _fetch_bytes(url, opener=None, timeout=30):
-    req = urllib.request.Request(url, headers={"User-Agent": "ShieldPostureHK/1.6.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "ShieldPostureHK/2.1.0"})
     with (opener or urllib.request.urlopen)(req, timeout=timeout) as r:
         return r.read()
 def _source_interval(settings, source):
@@ -108,84 +113,302 @@ def _source_interval(settings, source):
     except Exception:
         value = SOURCE_MIN_INTERVAL[source]
     return max(SOURCE_MIN_INTERVAL[source], value)
+def _retry_cfg(settings):
+    rate = (settings or {}).get("rate") or {}
+    try: attempts = int(rate.get("retryMax", 3))
+    except Exception: attempts = 3
+    try: base_min = float(rate.get("retryIntervalMin", 1))
+    except Exception: base_min = 1
+    return max(0, min(5, attempts)), max(0.05, min(60, base_min))
+def _backoff_seconds(attempt, base_min, source=""):
+    base = max(3.0, base_min * 60)
+    exp = min(3600.0, base * (2 ** max(0, attempt - 1)))
+    jitter = exp * 0.2 * ((hash((source, attempt)) % 100) / 100)
+    return round(min(3600.0, exp + jitter), 1)
+def _fetch_conditional(url, validators=None, opener=None, timeout=30,
+                       settings=None, sleep=time.sleep, source=""):
+    """Conditional GET (ETag/Last-Modified) with retry + exponential
+    backoff. Returns (status, data_bytes, headers). 304 = unchanged,
+    nothing re-downloaded. Retry-After honoured (capped)."""
+    validators = validators or {}
+    headers = {"User-Agent": "ShieldPostureHK/2.1.0",
+               "Accept": "application/json, text/xml, */*"}
+    if validators.get("etag"):
+        headers["If-None-Match"] = validators["etag"]
+    if validators.get("lastModified"):
+        headers["If-Modified-Since"] = validators["lastModified"]
+    max_retry, base_min = _retry_cfg(settings)
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with (opener or urllib.request.urlopen)(req, timeout=timeout) as r:
+                status = getattr(r, "status", 200) or 200
+                hdrs = {}
+                raw_h = getattr(r, "headers", None)
+                if raw_h:
+                    try: hdrs = {k.lower(): v for k, v in raw_h.items()}
+                    except Exception: hdrs = {}
+                if status == 304:
+                    return 304, b"", hdrs
+                return status, r.read(), hdrs
+        except urllib.error.HTTPError as e:
+            if e.code == 304:
+                hdrs = {k.lower(): v for k, v in (e.headers.items() if e.headers else [])}
+                return 304, b"", hdrs
+            retryable = e.code in (408, 429, 500, 502, 503, 504)
+            if not retryable or attempt > max_retry:
+                raise
+            wait = _backoff_seconds(attempt, base_min, source)
+            try:
+                ra = float((e.headers or {}).get("Retry-After", 0))
+                if ra: wait = max(wait, min(3600.0, ra))
+            except Exception:
+                pass
+            sleep(wait)
+        except Exception:
+            if attempt > max_retry:
+                raise
+            sleep(_backoff_seconds(attempt, base_min, source))
+def _stamp():
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+def _meta_ok(sources, sid, name, stamp, count, hdrs, licence="", extra=None):
+    m = dict(sources.get(sid) or {})
+    m.update({"source": name, "fetchedAt": stamp, "checkedAt": stamp,
+              "count": count, "lastError": "", "attempts": 0, "nextRetryAt": ""})
+    if licence: m["licence"] = licence
+    if hdrs.get("etag"): m["etag"] = hdrs["etag"]
+    if hdrs.get("last-modified"): m["lastModified"] = hdrs["last-modified"]
+    if extra: m.update(extra)
+    sources[sid] = m
+    return m
+def _meta_304(sources, sid, name, stamp, hdrs):
+    m = dict(sources.get(sid) or {})
+    m.update({"source": name, "checkedAt": stamp, "lastError": "",
+              "attempts": 0, "nextRetryAt": ""})
+    m.setdefault("fetchedAt", ""); m.setdefault("count", 0)
+    if hdrs.get("etag"): m["etag"] = hdrs["etag"]
+    if hdrs.get("last-modified"): m["lastModified"] = hdrs["last-modified"]
+    sources[sid] = m
+    return m.get("count", 0)
+def _meta_err(sources, sid, name, stamp, err, settings):
+    m = dict(sources.get(sid) or {})
+    attempts = int(m.get("attempts") or 0) + 1
+    _, base_min = _retry_cfg(settings)
+    wait = _backoff_seconds(attempts, base_min, sid)
+    m.update({"source": name, "checkedAt": stamp, "attempts": attempts,
+              "lastError": str(err)[:160],
+              "nextRetryAt": time.strftime("%Y-%m-%dT%H:%M:%S",
+                                            time.localtime(time.time() + wait))})
+    m.setdefault("fetchedAt", ""); m.setdefault("count", 0)
+    sources[sid] = m
+    return "error: " + str(err)[:160]
+def _validators(sources, sid):
+    m = sources.get(sid) or {}
+    return {"etag": m.get("etag", ""), "lastModified": m.get("lastModified", "")}
 def fetch_intel_sources(store, opener=None, settings=None, sleep=time.sleep):
-    """Central machine downloads official intel INTO the intranet and
-    distributes it locally; asset lists never leave. KEV (CC0) + FIRST EPSS
-    daily CSV (bulk file, filtered to KEV CVEs) + HKCERT RSS. Each source
-    keeps its old data on failure; per-source meta records last success.
-    Returns (any_ok, {source: count-or-error})."""
+    """v2.1.0: central machine downloads official intel INTO the intranet
+    and distributes it locally; asset lists never leave. Sources run in
+    PARALLEL (different hosts), each with conditional requests so only
+    changed data downloads, retry with backoff, and NVD incremental
+    date-window pagination with a resumable cursor. EPSS waits only for
+    KEV so scores can be filtered to relevant CVEs. Each source keeps
+    old data on failure. Returns (any_ok, {source: count-or-error})."""
+    import concurrent.futures, urllib.parse
     old = store.intel() or {}
     sources = dict(old.get("sources") or {})
-    items = old.get("items") or []
-    epss = dict(old.get("epss") or {})
-    bulletins = old.get("bulletins") or []
+    state = {"items": old.get("items") or [], "epss": dict(old.get("epss") or {}),
+             "bulletins": old.get("bulletins") or [],
+             "nvd": old.get("nvd") or [], "ghsa": old.get("ghsa") or [],
+             "msrc": old.get("msrc") or []}
     results = {}
-    stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
-    # KEV first so EPSS can be filtered to relevant CVEs.
-    try:
-        raw = json.loads(_fetch_bytes(KEV_URL, opener).decode("utf-8"))
-        items = raw.get("vulnerabilities", [])
-        sources["kev"] = {"source": "CISA KEV", "fetchedAt": stamp, "count": len(items),
-                          "licence": "CC0 1.0"}
-        results["kev"] = len(items)
-    except Exception as e:
-        results["kev"] = "error: " + str(e)[:160]
-        sources.setdefault("kev", {"source": "CISA KEV", "fetchedAt": "", "count": len(items)})
-        sources["kev"]["lastError"] = str(e)[:160]
-    sleep(_source_interval(settings, "epss"))
-    try:
-        data = _fetch_bytes(EPSS_URL, opener)
+    stamp = _stamp()
+    lock = threading.Lock()
+    def do_kev():
         try:
-            text = gzip.decompress(data).decode("utf-8", "ignore")
-        except Exception:
-            text = data.decode("utf-8", "ignore")
-        wanted = {str(v.get("cveID", "")).upper() for v in items if v.get("cveID")}
-        fresh = {}
-        for line in text.splitlines():
-            if not line or line.startswith("#") or line.lower().startswith("cve,"):
-                continue
-            cells = line.split(",")
-            if len(cells) >= 3 and cells[0].strip().upper() in wanted:
-                try:
-                    fresh[cells[0].strip().upper()] = {
-                        "epss": float(cells[1]), "percentile": float(cells[2])}
-                except ValueError:
+            status, data, hdrs = _fetch_conditional(
+                KEV_URL, _validators(sources, "kev"), opener, settings=settings,
+                sleep=sleep, source="kev")
+            if status == 304:
+                with lock: results["kev"] = _meta_304(sources, "kev", "CISA KEV", stamp, hdrs)
+                return
+            raw = json.loads(data.decode("utf-8"))
+            state["items"] = raw.get("vulnerabilities", [])
+            products = len({(v.get("vendorProject"), v.get("product")) for v in state["items"]})
+            with lock:
+                _meta_ok(sources, "kev", "CISA KEV", stamp, len(state["items"]), hdrs,
+                         "CC0 1.0", {"products": products})
+                results["kev"] = len(state["items"])
+        except Exception as e:
+            with lock: results["kev"] = _meta_err(sources, "kev", "CISA KEV", stamp, e, settings)
+    def do_epss():
+        try:
+            status, data, hdrs = _fetch_conditional(
+                EPSS_URL, _validators(sources, "epss"), opener, settings=settings,
+                sleep=sleep, source="epss")
+            if status == 304:
+                with lock: results["epss"] = _meta_304(sources, "epss", "FIRST EPSS", stamp, hdrs)
+                return
+            try: text = gzip.decompress(data).decode("utf-8", "ignore")
+            except Exception: text = data.decode("utf-8", "ignore")
+            wanted = {str(v.get("cveID", "")).upper() for v in state["items"] if v.get("cveID")}
+            fresh = {}
+            for line in text.splitlines():
+                if not line or line.startswith("#") or line.lower().startswith("cve,"):
+                    continue
+                cells = line.split(",")
+                if len(cells) >= 3 and cells[0].strip().upper() in wanted:
+                    try:
+                        fresh[cells[0].strip().upper()] = {
+                            "epss": float(cells[1]), "percentile": float(cells[2])}
+                    except ValueError:
+                        pass
+            if fresh: state["epss"] = fresh
+            with lock:
+                _meta_ok(sources, "epss", "FIRST EPSS", stamp, len(state["epss"]), hdrs,
+                         "free public, no registration")
+                results["epss"] = len(state["epss"])
+        except Exception as e:
+            with lock: results["epss"] = _meta_err(sources, "epss", "FIRST EPSS", stamp, e, settings)
+    def do_hkcert():
+        try:
+            status, data, hdrs = _fetch_conditional(
+                HKCERT_URL, _validators(sources, "hkcert"), opener, settings=settings,
+                sleep=sleep, source="hkcert")
+            if status == 304:
+                with lock: results["hkcert"] = _meta_304(sources, "hkcert", "HKCERT", stamp, hdrs)
+                return
+            xml = data.decode("utf-8", "ignore")
+            fresh_bulletins = []
+            for chunk in re.split(r"<item[ >]", xml)[1:]:
+                def tag(name, chunk=chunk):
+                    m = re.search(r"<" + name + r">(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?</" + name + r">", chunk)
+                    return re.sub(r"<[^>]+>", "", m.group(1)).strip() if m else ""
+                title = tag("title")
+                if title:
+                    cves = sorted(set(c.upper() for c in re.findall(r"CVE-\d{4}-\d+", title + chunk, re.I)))
+                    fresh_bulletins.append({"title": title, "link": tag("link"),
+                                            "pubDate": tag("pubDate"), "cves": cves})
+            if fresh_bulletins: state["bulletins"] = fresh_bulletins
+            with lock:
+                _meta_ok(sources, "hkcert", "HKCERT", stamp, len(state["bulletins"]), hdrs,
+                         "HKCERT-created content CC 3.0 HK; third-party excluded")
+                results["hkcert"] = len(state["bulletins"])
+        except Exception as e:
+            with lock: results["hkcert"] = _meta_err(sources, "hkcert", "HKCERT", stamp, e, settings)
+    def do_nvd():
+        # Incremental: only CVEs modified since last success (1-day overlap,
+        # NVD window capped at 120 days), paged with a resumable cursor.
+        try:
+            m = sources.get("nvd") or {}
+            now = datetime.datetime.now(datetime.timezone.utc)
+            last = m.get("fetchedAt") or ""
+            try:
+                start = datetime.datetime.fromisoformat(last.replace("Z", "+00:00")) - datetime.timedelta(days=1)
+                if start.tzinfo is None: start = start.replace(tzinfo=datetime.timezone.utc)
+            except Exception:
+                start = now - datetime.timedelta(days=7)
+            start = max(start, now - datetime.timedelta(days=119))
+            cursor = m.get("cursor") or {}
+            start_iso = start.strftime("%Y-%m-%dT%H:%M:%S.000")
+            index = int(cursor.get("startIndex") or 0) if cursor.get("lastModStart") == start_iso else 0
+            by_id = {str(x.get("id")): x for x in state["nvd"]}
+            total = None; pages = 0
+            while pages < 5:  # cap per run; cursor resumes next run
+                q = urllib.parse.urlencode({
+                    "lastModStartDate": start_iso,
+                    "lastModEndDate": now.strftime("%Y-%m-%dT%H:%M:%S.000"),
+                    "resultsPerPage": 200, "startIndex": index})
+                if pages: sleep(_source_interval(settings, "nvd"))
+                status, data, hdrs = _fetch_conditional(
+                    NVD_URL + "?" + q, {}, opener, settings=settings,
+                    sleep=sleep, source="nvd")
+                raw = json.loads(data.decode("utf-8"))
+                total = raw.get("totalResults", 0)
+                for item in raw.get("vulnerabilities") or []:
+                    cve = item.get("cve") or {}
+                    if cve.get("id"):
+                        by_id[cve["id"]] = {"id": cve["id"],
+                            "published": cve.get("published", ""),
+                            "lastModified": cve.get("lastModified", "")}
+                index += raw.get("resultsPerPage") or len(raw.get("vulnerabilities") or [])
+                pages += 1
+                if index >= (total or 0) or not raw.get("vulnerabilities"):
+                    index = 0; break
+            state["nvd"] = list(by_id.values())[-5000:]
+            with lock:
+                _meta_ok(sources, "nvd", "NVD API 2.0", stamp, len(state["nvd"]), {},
+                         "NVD Terms of Use; no-key 5 req/30s",
+                         {"cursor": {"lastModStart": start_iso, "startIndex": index},
+                          "windowTotal": total})
+                results["nvd"] = len(state["nvd"])
+        except Exception as e:
+            with lock:
+                results["nvd"] = _meta_err(sources, "nvd", "NVD API 2.0", stamp, e, settings)
+                # keep cursor so the next run resumes mid-pagination
+                if "cursor" in (sources.get("nvd") or {}):
                     pass
-        if fresh:
-            epss = fresh
-        sources["epss"] = {"source": "FIRST EPSS", "fetchedAt": stamp,
-                           "count": len(epss), "licence": "free public, no registration"}
-        results["epss"] = len(epss)
-    except Exception as e:
-        results["epss"] = "error: " + str(e)[:160]
-        sources.setdefault("epss", {"source": "FIRST EPSS", "fetchedAt": "", "count": len(epss)})
-        sources["epss"]["lastError"] = str(e)[:160]
-    sleep(_source_interval(settings, "hkcert"))
+    def do_ghsa():
+        try:
+            status, data, hdrs = _fetch_conditional(
+                GHSA_URL, _validators(sources, "ghsa"), opener, settings=settings,
+                sleep=sleep, source="ghsa")
+            if status == 304:
+                with lock: results["ghsa"] = _meta_304(sources, "ghsa", "GitHub Advisory Database", stamp, hdrs)
+                return
+            raw = json.loads(data.decode("utf-8"))
+            items = raw if isinstance(raw, list) else []
+            state["ghsa"] = [{"id": x.get("cve_id") or x.get("ghsa_id"),
+                              "ghsaId": x.get("ghsa_id"), "summary": x.get("summary", ""),
+                              "severity": x.get("severity", ""),
+                              "publishedAt": x.get("published_at", ""),
+                              "url": x.get("html_url", "")} for x in items][:500]
+            with lock:
+                _meta_ok(sources, "ghsa", "GitHub Advisory Database", stamp,
+                         len(state["ghsa"]), hdrs, "CC BY 4.0")
+                results["ghsa"] = len(state["ghsa"])
+        except Exception as e:
+            with lock: results["ghsa"] = _meta_err(sources, "ghsa", "GitHub Advisory Database", stamp, e, settings)
+    def do_msrc():
+        try:
+            status, data, hdrs = _fetch_conditional(
+                MSRC_URL, _validators(sources, "msrc"), opener, settings=settings,
+                sleep=sleep, source="msrc")
+            if status == 304:
+                with lock: results["msrc"] = _meta_304(sources, "msrc", "Microsoft MSRC", stamp, hdrs)
+                return
+            raw = json.loads(data.decode("utf-8", "ignore"))
+            rows = raw.get("value") or []
+            state["msrc"] = [{"id": r.get("ID") or r.get("id"),
+                              "title": r.get("DocumentTitle", ""),
+                              "date": str(r.get("InitialReleaseDate") or "")[:40],
+                              "url": r.get("CvrfUrl", "")} for r in rows][:200]
+            with lock:
+                _meta_ok(sources, "msrc", "Microsoft MSRC", stamp, len(state["msrc"]), hdrs,
+                         "public API, no key")
+                results["msrc"] = len(state["msrc"])
+        except Exception as e:
+            with lock: results["msrc"] = _meta_err(sources, "msrc", "Microsoft MSRC", stamp, e, settings)
     try:
-        xml = _fetch_bytes(HKCERT_URL, opener).decode("utf-8", "ignore")
-        fresh_bulletins = []
-        for chunk in re.split(r"<item[ >]", xml)[1:]:
-            def tag(name, chunk=chunk):
-                m = re.search(r"<" + name + r">(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?</" + name + ">", chunk)
-                return re.sub(r"<[^>]+>", "", m.group(1)).strip() if m else ""
-            title = tag("title")
-            if title:
-                cves = sorted(set(c.upper() for c in re.findall(r"CVE-\d{4}-\d+", title + chunk, re.I)))
-                fresh_bulletins.append({"title": title, "link": tag("link"),
-                                        "pubDate": tag("pubDate"), "cves": cves})
-        if fresh_bulletins:
-            bulletins = fresh_bulletins
-        sources["hkcert"] = {"source": "HKCERT", "fetchedAt": stamp,
-                             "count": len(bulletins),
-                             "licence": "HKCERT-created content CC 3.0 HK; third-party excluded"}
-        results["hkcert"] = len(bulletins)
-    except Exception as e:
-        results["hkcert"] = "error: " + str(e)[:160]
-        sources.setdefault("hkcert", {"source": "HKCERT", "fetchedAt": "", "count": len(bulletins)})
-        sources["hkcert"]["lastError"] = str(e)[:160]
-    meta = sources.get("kev") or {"source": "CISA KEV", "fetchedAt": "", "count": len(items)}
-    store.save_intel({"meta": meta, "items": items, "sources": sources,
-                      "epss": epss, "bulletins": bulletins})
+        concurrency = int(((settings or {}).get("rate") or {}).get("concurrency", 3))
+    except Exception:
+        concurrency = 3
+    concurrency = max(1, min(4, concurrency))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
+        kev_f = pool.submit(do_kev)
+        others = [pool.submit(fn) for fn in (do_hkcert, do_nvd, do_ghsa, do_msrc)]
+        kev_f.result()
+        epss_f = pool.submit(do_epss)  # after KEV so scores filter to KEV CVEs
+        for f in others + [epss_f]:
+            f.result()
+    meta = sources.get("kev") or {"source": "CISA KEV", "fetchedAt": "", "count": len(state["items"])}
+    store.save_intel({"meta": meta, "items": state["items"], "sources": sources,
+                      "epss": state["epss"], "bulletins": state["bulletins"],
+                      "nvd": state["nvd"], "ghsa": state["ghsa"], "msrc": state["msrc"],
+                      "assetsUploaded": False, "updatedAt": stamp})
+    store.audit("system", "intel_update",
+                " ".join(f"{k}={v}" for k, v in sorted(results.items()))[:300])
     return any(isinstance(v, int) for v in results.values()), results
 def fetch_intel(store, opener=None, settings=None, sleep=time.sleep):
     """Backward-compatible wrapper: (ok, KEV count or error summary)."""
@@ -193,6 +416,21 @@ def fetch_intel(store, opener=None, settings=None, sleep=time.sleep):
     if isinstance(results.get("kev"), int):
         return True, results["kev"]
     return ok, results
+def intel_offline_pack(store):
+    """One-click offline pack from the central machine for branches with
+    no external network: intel + source meta/validators, no assets."""
+    intel = store.intel() or {}
+    adv = store.vendor_advisories() or {}
+    return {"app": "ShieldPostureHK", "kind": "offline-intel-pack", "packVersion": 3,
+            "version": "2.1.0", "generatedAt": _stamp(),
+            "sources": intel.get("sources") or {},
+            "kev": intel.get("items") or [], "epss": intel.get("epss") or {},
+            "bulletins": intel.get("bulletins") or [], "nvd": intel.get("nvd") or [],
+            "ghsa": intel.get("ghsa") or [], "msrc": intel.get("msrc") or [],
+            "vendorAdvisories": adv.get("items") or [],
+            "containsAssets": False, "containsSecrets": False,
+            "assetsUploaded": False}
+
 
 # ---------- v1.6.0 vendor advisory centre (central download only) ----------
 # Only official feeds verified 2026-12-19 are fetched by the central machine.
@@ -259,7 +497,13 @@ def fetch_vendor_advisories(store, vendor_ids=None, opener=None, settings=None, 
             sleep(_source_interval(settings, "vendor"))
         source_name, url = VENDOR_FEEDS[vendor_id]
         try:
-            text = _fetch_bytes(url, opener).decode("utf-8", "ignore")
+            _vstatus, _vdata, _vhdrs = _fetch_conditional(
+                url, _validators(meta, vendor_id), opener, settings=settings,
+                sleep=sleep, source="vendor")
+            if _vstatus == 304:
+                results[vendor_id] = _meta_304(meta, vendor_id, source_name, stamp, _vhdrs)
+                continue
+            text = _vdata.decode("utf-8", "ignore")
             fresh = parse_vendor_feed(vendor_id, source_name, text)
             if vendor_id == "microsoft" and not fresh:
                 # MSRC /updates is JSON/XML list of bulletins, not RSS.
@@ -280,13 +524,12 @@ def fetch_vendor_advisories(store, vendor_ids=None, opener=None, settings=None, 
                 key = (item.get("vendor"), item.get("id") or item.get("url") or item.get("title"))
                 if key not in keys:
                     items.append(item); keys.add(key); added += 1
-            meta[vendor_id] = {"source": source_name, "fetchedAt": stamp,
-                               "count": len(fresh), "added": added, "url": url}
+            _meta_ok(meta, vendor_id, source_name, stamp, len(fresh), _vhdrs,
+                     extra={"added": added, "url": url})
             results[vendor_id] = len(fresh)
         except Exception as e:
-            meta.setdefault(vendor_id, {"source": source_name, "fetchedAt": "", "count": 0, "url": url})
-            meta[vendor_id]["lastError"] = str(e)[:160]
-            results[vendor_id] = "error: " + str(e)[:160]
+            results[vendor_id] = _meta_err(meta, vendor_id, source_name, stamp, e, settings)
+            meta[vendor_id]["url"] = url
     store.save_vendor_advisories({"meta": meta, "items": items[-1000:],
                                   "assetsUploaded": False})
     return any(isinstance(v, int) for v in results.values()), results
@@ -573,7 +816,7 @@ def make_handler(store):
         def do_GET(self):
             path = self.path.split("?")[0]
             if path == "/api/health":
-                return self._send(200, {"ok": True, "app": "ShieldPostureHK", "version": "1.6.0"})
+                return self._send(200, {"ok": True, "app": "ShieldPostureHK", "version": "2.1.0"})
             if path == "/qr.svg":
                 sys.path.insert(0, str(Path(__file__).resolve().parent))
                 import qr
@@ -594,6 +837,9 @@ def make_handler(store):
                     return self._send(200, scan_schedule_status(store))
                 if path == "/api/intel":
                     return self._send(200, store.intel())
+                if path == "/api/intel/offline-pack":
+                    store.audit(user["username"], "intel_offline_pack", "")
+                    return self._send(200, intel_offline_pack(store))
                 if path == "/api/vendor-advisories":
                     return self._send(200, store.vendor_advisories())
                 if path == "/api/audit":

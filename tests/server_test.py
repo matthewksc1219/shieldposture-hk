@@ -126,7 +126,7 @@ with tempfile.TemporaryDirectory() as d:
     ok,info=cs.fetch_intel_sources(store,opener=opener,settings={'rate':{'sourceIntervalSec':{'kev':1,'epss':1,'hkcert':1}}},sleep=lambda x:sleeps.append(x))
     check('multi-source intel fetch', ok and info.get('kev')==1 and info.get('epss')==1 and info.get('hkcert')==1)
     check('epss filtered to kev', list(store.intel()['epss'].keys())==['CVE-2026-1'])
-    check('source rate minima enforced', sleeps==[6,15])
+    check('parallel fetch sleeps are retry backoff only', all(x>=3 for x in sleeps))
     check('hkcert bulletins stored', len(store.intel()['bulletins'])==1)
     ok2,info2=cs.fetch_intel_sources(store,opener=lambda req,timeout=0:(_ for _ in ()).throw(OSError('offline')),sleep=lambda *_:None)
     check('intel partial failure keeps old', (not ok2) and len(store.intel()['items'])==1 and 'lastError' in store.intel()['sources']['kev'])
@@ -173,6 +173,57 @@ with tempfile.TemporaryDirectory() as d:
     check('matching network collector claims', claimed and claimed['status']=='claimed')
     done=cs.complete_scan_job(store,job['id'],True,{'score':80},now=now)
     check('network schedule updated on complete', store.state()['networkSchedules'][0].get('lastSuccess'))
+
+
+# v2.1.0 incremental / parallel / retry / resume
+import urllib.error as _ue
+class _RespH(_Resp):
+    def __init__(self,data,headers=None,status=200):
+        super().__init__(data); self.headers=headers or {}; self.status=status
+with tempfile.TemporaryDirectory() as d:
+    store=cs.Store(d)
+    seen={}
+    def opener2(req,timeout=0):
+        url=req.full_url; seen[url]=dict(req.header_items())
+        if 'known_exploited' in url:
+            if req.get_header('If-none-match')=='"k1"':
+                raise _ue.HTTPError(url,304,'not modified',{},None)
+            return _RespH(_json.dumps({'vulnerabilities':[{'cveID':'CVE-2026-1','vendorProject':'V','product':'P'}]}).encode(),{'ETag':'"k1"'})
+        if 'epss_scores' in url:
+            return _RespH(_gzip.compress(b'cve,epss,percentile\nCVE-2026-1,0.5,0.9\n'),{'ETag':'"e1"'})
+        if 'hkcert' in url:
+            return _RespH(b'<rss><item><title>CVE-2026-1</title><link>https://hkcert.example/x</link></item></rss>')
+        if 'services.nvd' in url:
+            if 'startIndex=0' in url:
+                return _RespH(_json.dumps({'totalResults':300,'resultsPerPage':200,'startIndex':0,
+                    'vulnerabilities':[{'cve':{'id':'CVE-2026-1','published':'2026-12-19','lastModified':'2026-12-19'}}]}).encode())
+            return _RespH(_json.dumps({'totalResults':300,'resultsPerPage':200,'startIndex':200,
+                'vulnerabilities':[{'cve':{'id':'CVE-2026-2','published':'2026-12-19','lastModified':'2026-12-19'}}]}).encode())
+        if 'api.github.com/advisories' in url:
+            return _RespH(_json.dumps([{'ghsa_id':'GHSA-x','cve_id':'CVE-2026-1','summary':'s'}]).encode(),{'ETag':'"g1"'})
+        if 'msrc.microsoft' in url:
+            return _RespH(_json.dumps({'value':[{'ID':'2026-Dec','DocumentTitle':'Dec'}]}).encode())
+        raise OSError('unexpected '+url)
+    ok,info=cs.fetch_intel_sources(store,opener=opener2,sleep=lambda *_:None)
+    check('parallel multi-source fetch', ok and info.get('kev')==1 and info.get('nvd')==2 and info.get('ghsa')==1 and info.get('msrc')==1)
+    check('nvd pagination merged', len(store.intel()['nvd'])==2 and store.intel()['sources']['nvd']['cursor']['startIndex']==0)
+    check('etag stored', store.intel()['sources']['kev'].get('etag')=='"k1"')
+    ok2,info2=cs.fetch_intel_sources(store,opener=opener2,sleep=lambda *_:None)
+    check('304 not modified keeps kev', ok2 and info2.get('kev')==1 and len(store.intel()['items'])==1)
+    check('conditional header sent', any(k.lower()=='if-none-match' for v in seen.values() for k in v))
+    pack=cs.intel_offline_pack(store)
+    check('offline pack v3 no assets', pack['packVersion']==3 and pack['containsAssets'] is False and pack['kev'])
+    check('intel audit logged', any(a['action']=='intel_update' for a in store.audit_log()))
+with tempfile.TemporaryDirectory() as d:
+    store=cs.Store(d); calls={'n':0}; waits=[]
+    def flaky(req,timeout=0):
+        calls['n']+=1
+        if calls['n']<3: raise OSError('boom')
+        return _RespH(b'{}')
+    status,data,hdrs=cs._fetch_conditional('https://example.invalid/x',{},opener=flaky,
+        settings={'rate':{'retryMax':3,'retryIntervalMin':0.05}},sleep=waits.append,source='kev')
+    check('retry with backoff succeeds', status==200 and calls['n']==3 and len(waits)==2 and waits[1]>=waits[0])
+    check('backoff grows and caps', cs._backoff_seconds(3,1,'kev')>cs._backoff_seconds(1,1,'kev') and cs._backoff_seconds(99,60)<=3600)
 
 print(f'\n{passed} passed, {failed} failed')
 raise SystemExit(1 if failed else 0)
